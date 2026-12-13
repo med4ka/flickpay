@@ -68,3 +68,8 @@ Thumbs.db
 # Database dumps
 *.sql
 *.dump
+
+# Large UI Screenshots
+FlickPay-V2-Top-Up.png
+FlickPay-V2-Connect.png
+FlickPay-V2-Cards.png
