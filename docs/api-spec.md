@@ -1,0 +1,258 @@
+# FlickPay API spec
+
+Base URL for local development: `http://127.0.0.1:8099`.
+
+All request and response bodies are JSON. Send `Content-Type: application/json` on every POST; Fiber rejects a body without it.
+
+Money is expressed in whole units (1 = 1 RUSD / 1 CKB). The database stores `numeric(20,6)`, the API exposes the float64 view of it.
+
+## Errors
+
+Every failure from a registered endpoint uses the same envelope:
+
+```json
+{"error": {"code": "INVALID_REQUEST", "message": "ckb_address is required"}}
+```
+
+An unknown path falls through to Fiber's default plain-text `404 Not Found`, since no route matches it.
+
+| Code | Meaning |
+|---|---|
+| `INVALID_REQUEST` | Body or query is malformed or a required field is missing |
+| `INVALID_INVOICE` | `parse_invoice` rejected the string, or the node reported an unreadable amount |
+| `UNAUTHORIZED` | Missing, malformed, unknown, or revoked API key |
+| `BLOCKED` | Card is not ACTIVE, is expired, is not RUSD, or the payee is locked to another pubkey |
+| `EXCEEDS_CAP` | Charge would push the card past its spend cap |
+| `NOT_FOUND` | Card id does not exist |
+| `ALREADY_BURNED` | Burn was called on a card that is already BURNED |
+| `NODE_UNREACHABLE` | TCP/HTTP call to the Fiber node failed |
+| `NODE_ERROR` | Fiber node answered with a JSON-RPC error |
+| `PAYMENT_FAILED` | Fiber payment reached the Failed state |
+| `CCH_NOT_AVAILABLE` | Node has no CCH module (`receive_btc` answers `-32601`) |
+| `CCH_ERROR` | Node has CCH but `receive_btc` returned another JSON-RPC error |
+| `INTERNAL_ERROR` | Local failure (DB or key generation); details stay in the server log |
+
+## B1. Node reachability
+
+### `GET /api/health`
+
+Proxies the Fiber node's `node_info` call. The body is the node's JSON-RPC response, passed through unchanged, so the shape depends on the node version.
+
+| Status | Body |
+|---|---|
+| 200 | `{"jsonrpc":"2.0","id":1,"result":{...node_info...}}` |
+| 502 | The node's JSON-RPC error body |
+| 503 | `{"error":{"code":"NODE_UNREACHABLE","message":"..."}}` |
+
+```bash
+curl -s http://127.0.0.1:8099/api/health
+```
+
+## B5. Node health with channel liquidity
+
+### `GET /api/health/node`
+
+Merges `node_info` with `list_channels` into one payload for the dashboard panel.
+
+Response 200:
+
+```json
+{
+  "status": "OK",
+  "version": "0.9.0-rc7",
+  "pubkey": "039db8f1...",
+  "chain_hash": "0xeac93bcf...",
+  "peers_count": 1,
+  "channel_count": 1,
+  "total_local_balance": 894.24975,
+  "total_remote_balance": 6.75025,
+  "channels": [
+    {
+      "channel_id": "0xa32679b7...",
+      "peer_pubkey": "03838bae...",
+      "state": "ChannelReady",
+      "enabled": true,
+      "local_balance": 894.24975,
+      "remote_balance": 6.75025,
+      "capacity": 901
+    }
+  ],
+  "latency_ms": 17
+}
+```
+
+`channel_count` comes from `list_channels`; `peers_count` comes from `node_info`. `capacity` is `local_balance + remote_balance` and is display only.
+
+Errors: 503 `NODE_UNREACHABLE`, 502 `NODE_ERROR`.
+
+## B4. Card lifecycle
+
+### `POST /api/cards`
+
+Mints a card for a CKB address, creating the vault owner on first use.
+
+Request:
+
+```json
+{"ckb_address": "ckt1q...", "label": "coffee", "spend_cap": 10, "expires_in_hours": 24}
+```
+
+| Field | Required | Notes |
+|---|---|---|
+| `ckb_address` | yes | Vault owner; reused when the address already exists |
+| `label` | no | Defaults to `card` |
+| `spend_cap` | yes | Must be > 0 |
+| `expires_in_hours` | yes | Must be > 0 |
+
+Response 201. This is the only response that ever contains the plaintext token; the server stores its SHA-256 only:
+
+```json
+{"card_id": "0199a0f4-...", "api_key": "flk_live_9f2c..."}
+```
+
+`api_key` is 73 characters: `flk_live_` plus 64 hex characters.
+
+Errors: 400 `INVALID_REQUEST`, 500 `INTERNAL_ERROR`.
+
+### `GET /api/cards?ckb_address=...`
+
+Lists every card for one address, newest first. The key hash is never included.
+
+Response 200:
+
+```json
+{
+  "cards": [
+    {
+      "card_id": "0199a0f4-...",
+      "label": "coffee",
+      "asset": "RUSD",
+      "status": "ACTIVE",
+      "spend_cap": 2,
+      "spent_amount": 1,
+      "reserved_amount": 0,
+      "remaining": 1,
+      "expires_at": "2026-12-13T08:26:30Z",
+      "created_at": "2026-12-13T06:26:30Z"
+    }
+  ]
+}
+```
+
+`remaining` is `spend_cap - spent_amount - reserved_amount`, forced to 0 when the card is not ACTIVE or has expired. `reserved_amount` holds charges that were still in flight when the request finished; they can settle later.
+
+Errors: 400 `INVALID_REQUEST` when `ckb_address` is missing.
+
+### `POST /api/cards/:id/burn`
+
+Revokes the card: status becomes `BURNED`, `api_key_hash` is set to NULL so the token stops working, and the unused limit is recorded as a `BURN_RECLAIM` ledger row.
+
+Response 200:
+
+```json
+{"status": "BURNED", "reclaimed_amount": 1}
+```
+
+`reclaimed_amount` is `spend_cap - spent - reserved`, so a charge that is still inflight is not counted as freed. A second burn on the same card is rejected.
+
+Errors: 400 `INVALID_REQUEST` (id is not a UUID), 400 `ALREADY_BURNED`, 404 `NOT_FOUND`, 500 `INTERNAL_ERROR`.
+
+## B5. Top-up
+
+### `POST /api/topup/rusd`
+
+Asks the node for a Fiber invoice (`new_invoice`) that the user pays to credit their vault. Returns the invoice string for a QR code.
+
+Request:
+
+```json
+{"ckb_address": "ckt1q...", "amount": 1}
+```
+
+Response 201:
+
+```json
+{"invoice_string": "fibd1000000001..."}
+```
+
+The devnet node accepts only `currency: "Fibd"`, so the invoice starts with `fibd1`. The address is used as the invoice description; nothing is credited to `vault_rusd_balance` yet.
+
+Errors: 400 `INVALID_REQUEST`, 502 `NODE_UNREACHABLE`, 502 `NODE_ERROR`.
+
+### `POST /api/topup/lightning`
+
+Creates the Fiber invoice, then asks the node's CCH module (`receive_btc`) for a BTC Lightning invoice that settles into it.
+
+Request: same as `/api/topup/rusd`.
+
+Response 201 when CCH is present:
+
+```json
+{"invoice_string": "lnbc...", "payment_hash": "0x..."}
+```
+
+Response 501 on the local devnet, whose node image has no CCH module:
+
+```json
+{"error": {"code": "CCH_NOT_AVAILABLE", "message": "CCH not available in local devnet; receive_btc requires a node with an LND backend"}}
+```
+
+The handler calls the real RPC either way. Point `FIBER_RPC_URL` at a node with an LND backend and the 201 path becomes reachable.
+
+Errors: 400 `INVALID_REQUEST`, 501 `CCH_NOT_AVAILABLE`, 502 `NODE_UNREACHABLE` / `NODE_ERROR` / `CCH_ERROR`.
+
+## B3. Policy engine charge
+
+### `POST /api/v1/charge`
+
+Authenticated with the card token. Parses the invoice on the node to learn the real amount, checks the card policy, reserves the amount, then sends the payment and waits for settlement.
+
+Request header: `Authorization: Bearer flk_live_...`
+
+Request body:
+
+```json
+{"invoice": "fibt1..."}
+```
+
+Response 200 when the payment settled:
+
+```json
+{"status": "SETTLED", "payment_hash": "0x...", "latency_ms": 812}
+```
+
+Response 202 when the payment is still in flight after `CHARGE_SETTLE_TIMEOUT`. The reservation stays in place because the TLC can still settle:
+
+```json
+{"status": "PENDING", "payment_hash": "0x...", "latency_ms": 8004}
+```
+
+Replaying an invoice the same card already settled returns 200 `SETTLED` without moving money again.
+
+Errors:
+
+| Status | Code | Cause |
+|---|---|---|
+| 400 | `INVALID_REQUEST` | Body is not `{"invoice":"..."}` |
+| 400 | `INVALID_INVOICE` | `parse_invoice` rejected the string |
+| 401 | `UNAUTHORIZED` | Missing header, token without `flk_live_` prefix, unknown or revoked token |
+| 403 | `BLOCKED` | Card not ACTIVE, expired, not RUSD, or payee pubkey mismatch |
+| 403 | `EXCEEDS_CAP` | `amount` would push `spent + reserved` past `spend_cap` |
+| 502 | `PAYMENT_FAILED` | Node reported the payment as Failed |
+| 502 | `NODE_UNREACHABLE` | Transport error to the node |
+| 500 | `INTERNAL_ERROR` | Local failure |
+
+The invoice amount always comes from the node, never from the client. An invoice without an amount uses `CHARGE_DEFAULT_AMOUNT` (default 1).
+
+## Quick reference
+
+| Method | Path | Auth | Success |
+|---|---|---|---|
+| GET | `/api/health` | none | 200 node_info |
+| GET | `/api/health/node` | none | 200 node + channels |
+| POST | `/api/cards` | none | 201 card_id + api_key |
+| GET | `/api/cards?ckb_address=` | none | 200 card list |
+| POST | `/api/cards/:id/burn` | none | 200 status + reclaimed_amount |
+| POST | `/api/topup/rusd` | none | 201 invoice_string |
+| POST | `/api/topup/lightning` | none | 201 invoice + hash, or 501 on devnet |
+| POST | `/api/v1/charge` | Bearer `flk_live_...` | 200 SETTLED, or 202 PENDING |

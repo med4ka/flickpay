@@ -32,6 +32,8 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+!**/.env.example
 
 # vercel
 .vercel
@@ -39,3 +41,30 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Environment
+.env
+.env.local
+*.env
+
+# Go
+backend/backend
+backend/bin/
+backend/*.exe
+backend/tmp/
+backend/vendor/
+
+# Testing & Coverage
+*.out
+coverage.txt
+*.log
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Database dumps
+*.sql
+*.dump

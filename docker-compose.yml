@@ -1,0 +1,44 @@
+name: flickpay
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: flickpay
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - flickpay-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d flickpay"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    restart: unless-stopped
+
+  api:
+    build:
+      context: ./backend
+    environment:
+      PORT: "8099"
+      DATABASE_URL: postgres://postgres:postgres@db:5432/flickpay?sslmode=disable
+      # Fiber node runs on the host; host.docker.internal is the way out of the
+      # container on Docker Desktop and (via extra_hosts) on Linux.
+      FIBER_RPC_URL: ${FIBER_RPC_URL:-http://host.docker.internal:8300}
+      FIBER_RPC_TIMEOUT: 5s
+      CHARGE_SETTLE_TIMEOUT: 8s
+      CHARGE_POLL_INTERVAL: 200ms
+      CHARGE_DEFAULT_AMOUNT: "1"
+    ports:
+      - "8099:8099"
+    depends_on:
+      db:
+        condition: service_healthy
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+volumes:
+  flickpay-db:

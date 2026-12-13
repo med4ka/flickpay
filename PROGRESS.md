@@ -1,0 +1,151 @@
+# progress.md — FlickPay Backend Log
+
+## B1 - Setup Go & Koneksi Fiber (SELESAI)
+- **Status**: Selesai & Teruji.
+- **Catatan AI Agent**: 
+  - Go server berjalan di `:8099` (port 8080 dipakai AgentService lokal).
+  - Endpoint `GET /api/health` berhasil melakukan JSON-RPC ke `node_info`.
+  - Menggunakan Fiber v3.7.0 (membutuhkan Go 1.26+).
+  - Node Fiber asli belum berjalan saat *smoke test* (koneksi ditolak), tapi logika *error handling* (503) terbukti bekerja dengan *fake fnn*.
+  - *Skipped*: Layer repository/service tebal (ditunda ke B2/B3).
+
+## B2 - Setup PostgreSQL & Skema Database (SELESAI)
+- **Status**: Selesai & Teruji terhadap PostgreSQL 17.6 lokal (`flickpay` DB).
+- **Dependency ditambah**: `gorm.io/gorm v1.31.2`, `gorm.io/driver/postgres v1.6.3`, `github.com/google/uuid v1.6.0`.
+- **File disentuh**:
+  - `backend/internal/config/config.go` — tambah `DatabaseURL` (`DATABASE_URL`, default `postgres://postgres:postgres@localhost:5432/flickpay?sslmode=disable`).
+  - `backend/internal/config/database.go` (baru) — `ConnectDatabase`: GORM + pool (max 20 open / 5 idle, lifetime 30m), `Ping` fail-fast.
+  - `backend/internal/repository/model.go` (baru) — model GORM `User` (`users`), `FlickCard` (`flick_cards`), `Transaction` (`transactions`) + konstanta enum `CardStatus`, `TxDirection`, `TxStatus`.
+  - `backend/internal/repository/migrate.go` (baru) — `MigrateDB(db *gorm.DB)` via `AutoMigrate`.
+  - `backend/internal/repository/migrate_test.go` (baru) — round-trip integrasi (default `RUSD`/`ACTIVE`, FK, check constraint), otomatis skip kalau `TEST_DATABASE_URL` kosong.
+  - `backend/cmd/api/main.go` — connect DB + `MigrateDB` sebelum `app.Listen`, tutup pool saat shutdown.
+  - `backend/internal/repository/doc.go` — package doc diubah (bukan lagi placeholder kosong).
+- **Skema terverifikasi** (`\d` di psql):
+  - semua UUID PK terisi lewat hook `BeforeCreate` (`uuid.NewV7`, time-ordered).
+  - `flick_cards.user_id` FK ke `users.id` ON DELETE CASCADE; `transactions.card_id` FK ke `flick_cards.id` ON DELETE CASCADE.
+  - unique index `ckb_address`, `api_key_hash`; index `payment_hash`, komposit `(card_id, created_at)`.
+  - check constraint status/direction sesuai PRD 6.1.
+- **Keputusan/penyimpangan**: kolom uang pakai `numeric(20,6)` (field Go `float64`) — bukan `float`/`double precision`, supaya cek `spent + reserved + amount <= spend_cap` di B3 tidak kena drift biner. PRD 6.1 menyebut SQLite/Prisma, tapi RULES.md menetapkan PostgreSQL/GORM, jadi ikut RULES.md. `paired_apps` belum dibuat (tidak diminta; butuh di B3 pairing).
+- **Verifikasi**: `go build ./...`, `go vet ./...`, `go test ./...` hijau (termasuk integrasi DB nyata + smoke: `database ready, schema migrated`).
+- **Skipped**: migration tool terpisah (golang-migrate) — `AutoMigrate` cukup sampai skema stabil; pindah saat produksi. Layer service/repository query belum ada (B3).
+
+## B3 - Policy Engine & Endpoint Charge (SELESAI)
+- **Status**: Selesai & Teruji end-to-end ke node Fiber nyata (`caesar` @ `127.0.0.1:8300`) + PostgreSQL 17.6. Nol mock.
+- **File disentuh**:
+  - `backend/internal/config/config.go` — default `FIBER_RPC_URL` jadi `http://127.0.0.1:8300`; tambah `CHARGE_SETTLE_TIMEOUT` (8s), `CHARGE_POLL_INTERVAL` (200ms), `CHARGE_DEFAULT_AMOUNT` (1) + parser `envDuration`/`envFloat`.
+  - `backend/internal/fibernode/client.go` — tambah `ParseInvoice`, `SendPayment`, `GetPayment`, tipe `Invoice`/`Payment`, `Invoice.Units()` (base unit → unit, ÷1e8), `Invoice.PayeePubkey()`.
+  - `backend/internal/repository/cards.go` (baru) — `Cards.ByAPIKeyHash`, `Reserve` (`SELECT ... FOR UPDATE` + cek status + cap), `Settle`, `Release`, `RecordBlocked`, `SettledCharge`; sentinel `ErrCardNotFound/ErrCardBlocked/ErrCapExceeded/ErrInvalidAmount/ErrNoReservation`. Aritmatika cap dihitung di integer millionths (`numeric(20,6)`), bukan float compare.
+  - `backend/internal/service/charge.go` (baru) — `Charge` policy engine: hash SHA-256 token → `flk_live_` prefix → lookup kartu → ACTIVE → expiry → asset RUSD → parse invoice → locked payee → idempotensi → reserve → `send_payment` → polling `get_payment` → settle/release.
+  - `backend/internal/service/errors.go` (baru) — `APIError{Status,Code,Message}` untuk kontrak error JSON.
+  - `backend/internal/handler/charge.go` (baru) — `POST /api/v1/charge`, parser `Authorization: Bearer`, body `{"invoice": "..."}`.
+  - `backend/internal/router/router.go` — mount `POST /api/v1/charge`; `main.go` — wiring repo+service+handler.
+  - Test baru: `repository/cards_test.go` (atomic/konkurensi, DB nyata), `handler/charge_test.go` (401/400), `service/charge_test.go` (hash + prefix), `fibernode/invoice_test.go` (bentuk payload `parse_invoice` nyata).
+  - `backend/internal/handler/health_test.go` — signature `router.Register` disesuaikan.
+- **Perilaku node nyata (penting, berbeda dari asumsi spec)**: `send_payment` mengembalikan `status: "Created"` dalam ~40ms, bukan `"Success"`. Settlement dikonfirmasi dengan polling `get_payment` sampai `Success`/`Failed`. Tanpa polling ini setiap charge akan salah ditandai gagal.
+- **Bukti live (invoice nyata dari node 8301, kartu cap 2.00)**:
+  - charge 1.00 → `200 {"status":"SETTLED","payment_hash":"0xcda5f3...","latency_ms":208}`, `spent=1.00`, `reserved=0`.
+  - replay invoice sama → `200 SETTLED` idempoten, tanpa baris ledger baru (uang tidak pindah).
+  - charge 0.50 (nominal dibaca dari invoice, bukan hardcode) → `200 SETTLED`, `spent=1.50`.
+  - charge 1.00 saat sisa 0.50 → `403 EXCEEDS_CAP` + baris ledger `BLOCKED` (`block_reason="spend_cap exceeded"`).
+  - token tak dikenal → `401 UNAUTHORIZED`; invoice rusak → `400 INVALID_INVOICE`; kartu `BURNED` → `403 BLOCKED`.
+  - invoice 2000.00 (saldo kanal ~895) → `502 PAYMENT_FAILED` (pesan node asli), `reserved` kembali `0`, ledger `FAILED` + alasan node.
+  - `get_payment(0xcda5f3...)` di node → `Success` (payment_hash yang dikembalikan API valid).
+- **Tes atomik (bukan mock)**: `TestReserveSerialisesConcurrentCharges` — 8 goroutine × 1.00 pada cap 2.00 → tepat 2 diterima, 6 `ErrCapExceeded`, `reserved=2`. Plus settle/release/blocked/zero-amount/no-reservation.
+- **Keputusan/penyimpangan**:
+  - `asset` pada baris transaksi diisi mata uang invoice dari node (mis. `Fibd`), bukan hardcode `RUSD` — mencatat apa yang benar-benar dibayar. Kartu tetap `RUSD` sesuai PRD 6.1.
+  - Nominal diambil dari `parse_invoice`; `CHARGE_DEFAULT_AMOUNT` hanya dipakai kalau invoice tak mencantumkan amount.
+  - `parse_invoice` di fnn membungkus payload: `{"result":{"invoice":{...}}}` — sempat salah decode (amount/hash kosong), sudah diperbaiki + dikunci lewat test.
+  - Idempotensi: invoice yang sudah `SETTLED` untuk kartu itu dikembalikan `200` tanpa biaya baru; kalau node menolak retry tapi `get_payment` bilang `Success`, charge di-settle, bukan di-release.
+- **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (termasuk `TEST_DATABASE_URL`), e2e live di atas.
+- **Skipped**: cek `locked_domain` (invoice tidak membawa domain), pencatatan ledger `BLOCKED` untuk kartu non-ACTIVE (butuh nominal → harus parse invoice dulu; ditunda), `paired_apps` (B4), endpoint pembuatan kartu (`POST /api/cards`, B4) — untuk uji, kartu di-seed langsung di DB. Reservasi yang menggantung karena timeout settlement sengaja dibiarkan (TLC bisa settle belakangan).
+
+## B4 - Lifecycle Management: Create, Burn, List Card (SELESAI)
+- **Status**: Selesai & Teruji end-to-end (API HTTP + PostgreSQL nyata + node Fiber `8300` untuk charge dengan token hasil create).
+- **File disentuh**:
+  - `backend/internal/repository/model.go` — `api_key_hash` jadi `*string` (nullable) supaya burn bisa revoke dengan `NULL`; kolom lain tidak berubah.
+  - `backend/internal/repository/card_lifecycle.go` (baru) — `CreateCard` (find-or-create user by `ckb_address`, race-safe via unique index + `ON CONFLICT DO NOTHING`), `findOrCreateUser`, `ByID`, `BurnCard`, `ListByCKBAddress`, `FlickCard.Remaining()`.
+  - `backend/internal/repository/cards.go` — sentinel baru `ErrCardAlreadyBurned`.
+  - `backend/internal/service/card.go` (baru) — `CardService`: `GenerateAPIKey` (32 byte crypto/rand → `flk_live_` + 64 hex), `CreateCard`, `BurnCard`, `ListCards` (view tanpa hash + `remaining`).
+  - `backend/internal/handler/card.go` (baru) — handler `POST /api/cards`, `POST /api/cards/:id/burn`, `GET /api/cards`.
+  - `backend/internal/router/router.go` — tiga route baru; `cmd/api/main.go` — wiring `CardService` (satu instance `repository.Cards` dipakai charge + card).
+  - `backend/internal/handler/health_test.go`, `charge_test.go` — signature `router.Register` disesuaikan; `repository/cards_test.go`, `migrate_test.go` — `APIKeyHash` kini pointer.
+  - Test baru: `repository/card_lifecycle_test.go` (create/reuse user, burn reclaim + revoke, burn 2x, burn unknown, list filter), `service/card_test.go` (token acak/prefix, validasi 400, dan DB nyata: hash tersimpan = SHA-256 token, bukan token), `handler/card_test.go` (400 untuk input invalid di ketiga endpoint).
+- **Bukti live (`e2e-b4.ps1`, node asli)**:
+  - `POST /api/cards` → `201 {"card_id":"01a26de2-...","api_key":"flk_live_203e29..."}`.
+  - `GET /api/cards?ckb_address=...` → `200` satu kartu, `remaining=2`, tanpa `api_key_hash`.
+  - `POST /api/v1/charge` dengan token hasil create → `200 SETTLED`, `payment_hash 0xeabfc53...`, `latency 214ms`.
+  - `POST /api/cards/:id/burn` → `200 {"status":"BURNED","reclaimed_amount":1}`; DB `api_key_hash IS NULL = t`.
+  - burn kedua → `400 ALREADY_BURNED`; ID acak → `404 NOT_FOUND`; charge dengan token revoked → `401 UNAUTHORIZED`.
+  - ledger: `CHARGE 1.000000 SETTLED` + `BURN_RECLAIM 1.000000 SETTLED`; list pasca-burn `remaining=0`.
+- **Keputusan/penyimpangan**:
+  - `reclaimed_amount = spend_cap - spent - reserved` (bukan hanya `- spent` seperti spec): charge yang masih in-flight (`reserved`) bisa settle setelah burn, jadi ikut dihitung akan melebih-laporkan limit yang benar-benar bebas. Untuk kasus tanpa charge in-flight angkanya identik dengan spec.
+  - `GET /api/cards` **mewajibkan** `ckb_address` (400 kalau kosong). Tanpa auth di endpoint ini, mengembalikan semua kartu = kebocoran data; filter wajib menutup itu.
+  - `remaining` dipaksa `0` untuk kartu `BURNED`/`EXPIRED`/lewat `expires_at` — limit yang tak bisa dipakai bukan "sisa limit".
+  - `expires_in_hours` divalidasi `> 0` (tanpa magic default); `label` kosong diisi `"card"`.
+  - Burn hanya menolak status `BURNED`; kartu `EXPIRED` tetap boleh di-burn untuk reclaim.
+  - PRD menyebut `POST /api/cards` butuh signature wallet CCC; tidak diminta di spec B4 ini, jadi belum ditegakkan (auth API masih terbuka — lihat "Skipped").
+- **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (termasuk `TEST_DATABASE_URL`), e2e live di atas. Data uji + skrip sementara sudah dihapus; DB kembali `0 users / 0 cards / 0 txs`.
+- **Skipped**: signature CCC di `POST /api/cards` (perlu verifikasi wallet, bukan bagian B4), pagination `GET /api/cards` (dashboard hackathon masih muat satu user), pencatatan `block_reason` di baris `BURN_RECLAIM` (tidak ada kolom catatan; `block_reason` semantiknya untuk charge yang ditolak), `paired_apps` revoke (tabel belum dibuat).
+
+## B5 - Top-Up (RUSD & BTC Lightning) + Node Health (SELESAI)
+- **Status**: Selesai & Teruji end-to-end (API HTTP + PostgreSQL nyata + node Fiber `8300`/`8301`).
+- **File disentuh**:
+  - `backend/internal/fibernode/client.go` — `NodeStatus`, `ListChannels`, `Channel` (+`LocalUnits`/`RemoteUnits`), `NewInvoice`, `NewInvoiceParams`, `ReceiveBTC`, `CCHOrder`, `NodeInfo.PeerCount`/`ChannelCount`, konstanta `MethodNotFound`, helper `decodeResult`, `hexToInt`; komentar GoDoc dirapikan (Bahasa Inggris).
+  - `backend/internal/service/health.go` — `NodeHealth` + `ChannelView`; gabung `node_info` + `list_channels`, konversi hex base unit ke unit, `total_local_balance`/`total_remote_balance`.
+  - `backend/internal/service/topup.go` (baru) — `CreateRUSDInvoice` (validasi + `new_invoice`), `CreateLightningInvoice` (`new_invoice` lalu `receive_btc`; `-32601` → 501 `CCH_NOT_AVAILABLE`), konstanta `TopupCurrency = "Fibd"`.
+  - `backend/internal/handler/health.go` — `Node` (`GET /api/health/node`), `Check` tetap proxy verbatim; error pakai envelope `apiError`.
+  - `backend/internal/handler/topup.go` (baru) — `RUSD` (201) dan `Lightning` (201 / 501).
+  - `backend/internal/router/router.go` — `Handlers` struct (health/card/topup/charge) + route `GET /api/health/node`, `POST /api/topup/rusd`, `POST /api/topup/lightning`.
+  - `backend/cmd/api/main.go` — wiring `Topup`; `backend/internal/config/*`, `repository/*`, `service/card.go`, `service/errors.go` — komentar GoDoc/inline dirapikan (tanpa perubahan perilaku).
+  - Test baru: `fibernode/client_test.go` (amount hex base unit, `receive_btc` `-32601`, decode channel + count hex), `handler/topup_test.go` (node health 200/503, RUSD 201 + param `0x5f5e100`/`Fibd`, input invalid 400, lightning 501).
+  - `backend/test_e2e.ps1` (baru) — tes otomatis B1..B5 lewat HTTP nyata + `psql`, cleanup otomatis.
+- **Bukti live (`test_e2e.ps1`, 49 check PASS)**:
+  - `GET /api/health` → 200, `node_info` berisi `version 0.9.0-rc7` + `pubkey`.
+  - `GET /api/health/node` → 200 `channel_count=1`, `total_local_balance=894.24975`, `total_remote_balance=6.75025`, `capacity=901`, `state=ChannelReady`.
+  - `POST /api/topup/rusd` → 201 `invoice_string: fibd1000000001...`; invoice yang sama diparse node: `currency=Fibd`, `amount=0x5f5e100` (1 unit).
+  - `POST /api/topup/rusd` tanpa `ckb_address` → 400 `INVALID_REQUEST`.
+  - `POST /api/topup/lightning` → 501 `CCH_NOT_AVAILABLE` ("CCH not available in local devnet...").
+  - `POST /api/cards` → 201 token `flk_live_...` (73 char); charge 1.00 `SETTLED`; burn `reclaimed_amount=1`; ledger `CHARGE SETTLED 1.000000` + `BURN_RECLAIM SETTLED 1.000000`; cleanup `0 users / 0 cards / 0 txs`.
+- **Keputusan/penyimpangan**:
+  - **CCH tidak ada di devnet**: node `nervos/fiber:0.9.0-rc7` membalas `-32601 Method not found` untuk `receive_btc`/`get_cch_order`/`send_btc`. Endpoint tetap memanggil `receive_btc` asli, jadi otomatis jalan saat pindah ke node dengan LND (testnet); di devnet hasilnya 501, bukan mock.
+  - **Currency `Fibd`, bukan `Fibt`**: node menolak `Fibt`/`Fibb` dengan `Currency must be Fibd with the chain network`. `RUSD` bukan varian currency yang dikenal fnn sama sekali. Karena itu invoice top-up memakai `Fibd` (CKB) — aset UDT/RUSD baru muncul kalau jaringan punya UDT terdaftar.
+  - `POST /api/topup/rusd` membalas **201 Created** (resource invoice baru), bukan 200.
+  - `ckb_address` hanya divalidasi non-kosong dan dipakai sebagai deskripsi invoice; belum dipakai untuk kredit saldo vault (ledger top-up belum ada — lihat Skipped).
+  - `GET /api/health/node` memakai `list_channels` sebagai sumber jumlah channel (yang benar-benar ada) dan `node_info` untuk jumlah peer.
+- **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (termasuk `TEST_DATABASE_URL`), `test_e2e.ps1` 49/49 PASS.
+- **Skipped**: kredit `vault_rusd_balance` setelah invoice top-up dibayar (butuh `get_payment`/listener settlement + aturan kurs; belum diminta), endpoint status order CCH (`get_cch_order`) karena modul CCH tidak ada di devnet, pagination list channel, signature CCC di `POST /api/cards`.
+
+## B6 - Documentation & Packaging (SELESAI)
+- **Status**: Selesai & Teruji (stack Docker benar-benar dijalankan, E2E 49/49 PASS di atas container).
+- **File disentuh**:
+  - `README.md` (root) — ditulis ulang dalam Bahasa Inggris: penjelasan produk, arsitektur + alur charge 7 langkah, tabel layout, cara jalan via Docker, ringkasan 8 endpoint, cara test, output E2E asli, dan **Honesty Table**.
+  - `docker-compose.yml` (baru, root) - service `db` (`postgres:17-alpine`, port `${POSTGRES_PORT:-5432}`, volume `flickpay-db`, healthcheck `pg_isready`) dan `api` (build `./backend`, port 8099, `depends_on: db: condition: service_healthy`, `extra_hosts: host.docker.internal:host-gateway`, `restart: unless-stopped`).
+  - `backend/Dockerfile` (baru) — multi-stage `golang:1.26-alpine` -> `alpine:3.22`, binary statis `CGO_ENABLED=0`, user non-root, `EXPOSE 8099`.
+  - `backend/.dockerignore` (baru) — `bin/`, `*.exe`, `*.log`, `.env*`, `test_e2e.ps1` tidak ikut build context.
+  - `docs/api-spec.md` (baru) — kontrak 8 endpoint (method, payload, response, kode error), envelope error, catatan satuan uang, tabel quick reference untuk tim frontend.
+  - `backend/.env.example` (baru) — `PORT`, `FIBER_RPC_URL`, `FIBER_RPC_TIMEOUT`, `DATABASE_URL`, `CHARGE_SETTLE_TIMEOUT`, `CHARGE_POLL_INTERVAL`, `CHARGE_DEFAULT_AMOUNT`.
+  - `.env.example` (root) - diubah jadi khusus substitusi Compose (`FIBER_RPC_URL`, `POSTGRES_PORT`), menunjuk ke `backend/.env.example` untuk config aplikasi.
+  - `.gitignore` — `!.env.example` + `!**/.env.example` (contoh env sekarang bisa di-commit), hapus ignore `test_e2e.ps1` (skrip E2E ikut repo), tambah `backend/bin/` dan `*.log`.
+  - `backend/internal/config/dotenv.go` (baru) — loader `.env` kecil tanpa dependency: baris `KEY=VALUE`, komentar penuh/` # inline`, kutip opsional, `export` prefix, toleran BOM UTF-8, file hilang bukan error, dan variabel yang sudah ada di environment tidak ditimpa.
+  - `backend/internal/config/dotenv_test.go` (baru) — 5 test: baca nilai, environment menang atas file, file hilang, baris rusak dilewati, BOM.
+  - `backend/cmd/api/main.go` — memanggil `config.LoadDotEnv(".env")` sebelum `config.Load()`.
+  - `docs/api-spec.md` — ditambah `CCH_ERROR`, catatan bahwa route tak dikenal balas `404 Not Found` plain text (bukan envelope), dan definisi `INVALID_INVOICE` diperbaiki (bukan soal "tanpa amount").
+  - `README.md` — paragraf `.env` disesuaikan dengan loader yang sekarang benar-benar ada, plus catatan app Next.js di root masih scaffold.
+- **Bukti live**:
+  - Verifikasi akhir dari nol: `docker compose down -v` (volume ikut dihapus) lalu `docker compose up -d --build` dengan `POSTGRES_PORT=5433` (variabel yang didokumentasikan) → log: `Container flickpay-db-1 Healthy` lalu `Container flickpay-api-1 Started`; API log `database ready, schema migrated` + `listening on :8099 (fiber node: http://host.docker.internal:8300)`.
+  - `GET /api/health` dan `GET /api/health/node` dari container → 200, `node_info` node `0.9.0-rc7` (kontainer bisa mencapai node di host lewat `host.docker.internal`).
+  - `backend/test_e2e.ps1 -DatabaseUrl ...5433...` di atas stack Docker → `RESULT: PASS (49 checks)`; blok output di README dibandingkan otomatis dengan log asli dan identik.
+  - Cek tambahan yang tidak dicakup E2E, semua sesuai `docs/api-spec.md`: `POST /api/cards` tanpa `Content-Type` → 400; `spend_cap 0`/`expires_in_hours 0` → 400; `label` kosong → default `card`; list tanpa `ckb_address` → 400; burn id non-UUID → 400; top-up `amount 0` atau tanpa `amount` → 400; charge kartu kedaluwarsa → `403 BLOCKED "card expired"`; charge melebihi cap → `403 EXCEEDS_CAP`; charge body `{}` → `400 INVALID_INVOICE "invoice is required"`; charge `invoice:123` → `400 INVALID_REQUEST`; charge invoice sampah → `400 INVALID_INVOICE` (error Bech32 dari node); token tanpa prefix → `401 UNAUTHORIZED`; route tak dikenal → `404 Not Found` plain text (bukan envelope).
+  - Jalur gagal bayar: bayar invoice milik node sendiri → `502 PAYMENT_FAILED` (node: `allow_self_payment is not enabled`), reservasi dilepas (`reserved=0`, `remaining=5`), ledger mencatat `CHARGE FAILED` dengan `block_reason`.
+  - Idempotensi replay: invoice yang sama di-charge dua kali → keduanya `200 SETTLED` dengan `payment_hash` dan `latency_ms` identik; `spent=1`, tetap 1 baris ledger `CHARGE` (tidak ada double-spend).
+  - Jalur non-Docker yang didokumentasikan (`cp .env.example .env` lalu `go run ./cmd/api`): dibuktikan dulu bahwa tanpa loader proses tetap memakai `:8080` (jadi dokumentasi lama bohong), lalu setelah `dotenv.go` ada, binary lokal membaca `.env` dan listen di `:8097` sesuai file uji; `GET /api/health/node` membalas 200 dengan `node_info` live. File `.env` ber-BOM (hasil `Set-Content` PowerShell) juga terbaca setelah BOM di-strip.
+  - Container tetap tidak membawa `.env` (di-`.dockerignore`); variabel Compose yang menang, dan API log tetap `listening on :8099`.
+- **Keputusan/penyimpangan**:
+  - Port 5432 di mesin ini sudah dipakai PostgreSQL lokal, jadi port host dibuat dapat diatur: `ports: "${POSTGRES_PORT:-5432}:5432"`. Default tetap 5432; verifikasi memakai `POSTGRES_PORT=5433` tanpa mengedit file.
+  - Compose sengaja tidak menjalankan node Fiber (devnet fiber-forge dijalankan terpisah); API menembak `host.docker.internal:8300`.
+  - `docs/api-spec.md` dan README menyebut `202 PENDING` walaupun jalur itu tidak dipicu saat verifikasi (butuh payment yang tetap inflight melewati timeout); perilakunya dibaca dari `service/charge.go`.
+  - README menyebut app Next.js di root masih scaffold `create-next-app` apa adanya; deliverable hackathon ini backend + dokumentasi.
+  - Honesty Table diberi dua baris tambahan supaya batas build terlihat jelas: jalur `202 PENDING` (ada di kode, tidak pernah muncul di devnet karena pembayaran selesai ~1 detik) dan belum ada endpoint status `get_cch_order` untuk top-up Lightning.
+  - `cleanEnvValue` di `dotenv.go` menangani nilai ber-kutip yang diikuti komentar inline (`KEY="a # b" # catatan`) dan `#` tanpa spasi di dalam nilai; ditambah test.
+- **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (termasuk 5 test `config` baru) dengan `TEST_DATABASE_URL` ke DB container; `docker build` sukses; E2E 49/49 PASS di atas stack Docker yang dibangun ulang dari nol.
+- **Skipped**: signature CCC di `POST /api/cards`, kredit `vault_rusd_balance` setelah invoice dibayar, `get_cch_order`, healthcheck HTTP untuk container `api` (cukup `depends_on` DB healthy).
