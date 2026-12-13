@@ -6,6 +6,22 @@ All request and response bodies are JSON. Send `Content-Type: application/json` 
 
 Money is expressed in whole units (1 = 1 RUSD / 1 CKB). The database stores `numeric(20,6)`, the API exposes the float64 view of it.
 
+## CORS
+
+The API answers browser requests from `http://localhost:3000` (the Next.js dev server) only. Other origins get no `Access-Control-Allow-Origin` header, so the browser blocks the response.
+
+Preflight (`OPTIONS`) is answered with 204 and these values:
+
+| Header | Value |
+|---|---|
+| `Access-Control-Allow-Origin` | `http://localhost:3000` |
+| `Access-Control-Allow-Methods` | `GET, POST` |
+| `Access-Control-Allow-Headers` | `Authorization, Content-Type` |
+
+`Content-Type` is in that list because a JSON POST makes the preflight ask for it; leaving it out would block every write from the dashboard.
+
+There is no `Allow-Credentials`: the card token travels in the `Authorization` header, so cookies are not needed and `*`-style credential sharing stays off.
+
 ## Errors
 
 Every failure from a registered endpoint uses the same envelope:

@@ -104,6 +104,8 @@ Registered endpoints report failures in one envelope:
 
 An unknown path returns Fiber's plain-text `404 Not Found`, since no route matches it.
 
+CORS is on: the API only answers browsers from `http://localhost:3000`, allows `GET` and `POST`, and accepts the `Authorization` and `Content-Type` headers. Any other origin gets no CORS header, so the browser blocks the response. Details are in [`docs/api-spec.md`](docs/api-spec.md).
+
 ## Tests
 
 ```bash

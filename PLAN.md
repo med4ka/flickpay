@@ -36,3 +36,8 @@
   - [x] `backend/.env.example` + `.env.example` root (substitusi Compose) + `.gitignore` dirapikan.
   - [x] `backend/internal/config/dotenv.go` + test: loader `.env` tanpa dependency, supaya alur `cp .env.example .env` di README benar-benar jalan (environment asli tetap menang).
   - [x] Verifikasi: `docker compose up --build` sukses, E2E 49/49 PASS di atas container, `go test ./...` hijau.
+- [x] **B7: CORS untuk Dashboard Next.js.**
+  - [x] Middleware `middleware/cors` dipasang di `internal/router/router.go` lewat `app.Use(CORS())`.
+  - [x] `AllowOrigins: http://localhost:3000`, `AllowMethods: GET, POST`, `AllowHeaders: Authorization, Content-Type`.
+  - [x] `internal/router/router_test.go`: preflight, simple request, dan penolakan origin asing.
+  - [x] Verifikasi: preflight 204 dengan header benar di container, E2E 49/49 PASS, `go test ./...` hijau.

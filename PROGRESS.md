@@ -149,3 +149,23 @@
   - `cleanEnvValue` di `dotenv.go` menangani nilai ber-kutip yang diikuti komentar inline (`KEY="a # b" # catatan`) dan `#` tanpa spasi di dalam nilai; ditambah test.
 - **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (termasuk 5 test `config` baru) dengan `TEST_DATABASE_URL` ke DB container; `docker build` sukses; E2E 49/49 PASS di atas stack Docker yang dibangun ulang dari nol.
 - **Skipped**: signature CCC di `POST /api/cards`, kredit `vault_rusd_balance` setelah invoice dibayar, `get_cch_order`, healthcheck HTTP untuk container `api` (cukup `depends_on` DB healthy).
+
+## B7 - CORS untuk Dashboard Next.js (SELESAI)
+- **Status**: Selesai & Teruji (preflight dan simple request dicek di container yang benar-benar jalan, E2E tetap 49/49).
+- **File disentuh**:
+  - `backend/internal/router/router.go` - middleware `github.com/gofiber/fiber/v3/middleware/cors` dipasang lewat `app.Use(CORS())` sebelum route mana pun. `CORS()` diekspor supaya bisa dites langsung. Konfigurasi: `AllowOrigins: http://localhost:3000`, `AllowMethods: GET, POST`, `AllowHeaders: Authorization, Content-Type`.
+  - `backend/internal/router/router_test.go` (baru) - 3 test: preflight dari dashboard dapat 204 + origin/method/header yang benar, simple request `GET /api/health` tetap dapat `Access-Control-Allow-Origin` walau handler balas 503, dan origin asing tidak dapat header CORS.
+  - `README.md` - catatan CORS di bagian API.
+  - `docs/api-spec.md` - bagian `## CORS` (tabel header preflight, alasan `Content-Type` wajib ada, dan catatan tidak memakai `Allow-Credentials`).
+- **Bukti live**:
+  - Preflight `OPTIONS /api/v1/charge` (Origin `http://localhost:3000`, `Access-Control-Request-Method: POST`, request headers `authorization,content-type`) -> `204` + `Access-Control-Allow-Origin: http://localhost:3000`, `Access-Control-Allow-Methods: GET, POST`, `Access-Control-Allow-Headers: Authorization, Content-Type`, `Vary: Access-Control-Request-Method, Access-Control-Request-Headers, Origin`.
+  - Preflight dari `http://evil.example` -> 204 tanpa header `Access-Control-Allow-Origin` (browser yang memblokir).
+  - Preflight `DELETE` dari `localhost:3000` -> tidak ada `DELETE` di `Access-Control-Allow-Methods`.
+  - Simple request `POST /api/v1/charge` dengan `Origin: http://localhost:3000` dan token palsu -> `401` tapi tetap membawa `Access-Control-Allow-Origin` (jadi error pun terbaca dashboard, bukan jadi error CORS buram).
+  - `GET /api/health` dengan `Origin` -> `200` + header CORS.
+  - `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (termasuk 3 test `router` baru) dengan `TEST_DATABASE_URL` ke DB container; `backend/test_e2e.ps1` di atas stack Docker -> `RESULT: PASS (49 checks)`.
+- **Keputusan/penyimpangan**:
+  - `Content-Type` ikut diizinkan walau permintaan hanya menyebut `Authorization`. Fiber meng-echo daftar `AllowHeaders` apa adanya, jadi tanpa `Content-Type` preflight untuk POST JSON akan ditolak browser. Dibuktikan dengan test sementara (`Allow-Headers` hanya `authorization`), lalu test itu dihapus.
+  - Origin ditulis sebagai satu konstanta `allowedOrigin` (bukan `*`), supaya situs lain tidak bisa membaca respons yang memuat token kartu. Belum dibuat env var; kalau nanti dashboard di-deploy, ini yang perlu dijadikan konfigurasi.
+  - Tidak memakai `AllowCredentials`, karena autentikasi lewat header `Authorization`, bukan cookie.
+- **Skipped**: konfigurasi origin lewat environment (masih konstanta di `router.go`).
