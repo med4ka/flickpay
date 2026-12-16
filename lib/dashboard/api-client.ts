@@ -1,0 +1,158 @@
+import type {
+  ApiErrorEnvelope,
+  BackendCard,
+  BurnCardResponse,
+  ChargeResponse,
+  CreateCardRequest,
+  CreateCardResponse,
+  NodeHealthResponse,
+  TopUpLightningResponse,
+  TopUpRusdResponse,
+} from "@/lib/dashboard/types";
+
+export class FlickPayApiError extends Error {
+  status: number;
+  code: string;
+  isNetworkError: boolean;
+
+  constructor(
+    message: string,
+    options: { status?: number; code?: string; isNetworkError?: boolean } = {}
+  ) {
+    super(message);
+    this.name = "FlickPayApiError";
+    this.status = options.status ?? 0;
+    this.code = options.code ?? "UNKNOWN_ERROR";
+    this.isNetworkError = options.isNetworkError ?? false;
+  }
+}
+
+async function requestJson<T>(
+  baseUrl: string,
+  path: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const url = `${baseUrl.replace(/\/+$/, "")}${path}`;
+  const headers = new Headers(init.headers);
+
+  // Fiber rejects POST bodies without Content-Type: application/json
+  if (init.method === "POST" && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      ...init,
+      headers,
+      cache: "no-store",
+    });
+  } catch {
+    throw new FlickPayApiError(
+      `Tidak dapat menghubungi backend di ${baseUrl}. Pastikan server Go berjalan.`,
+      { status: 0, code: "NETWORK_UNREACHABLE", isNetworkError: true }
+    );
+  }
+
+  const contentType = response.headers.get("content-type") || "";
+  const isJson = contentType.includes("application/json");
+
+  if (!response.ok) {
+    if (isJson) {
+      const errBody = (await response.json()) as Partial<ApiErrorEnvelope>;
+      if (errBody?.error) {
+        throw new FlickPayApiError(errBody.error.message, {
+          status: response.status,
+          code: errBody.error.code,
+        });
+      }
+    }
+    const text = await response.text().catch(() => "");
+    throw new FlickPayApiError(
+      text || `HTTP ${response.status} dari ${path}`,
+      { status: response.status, code: `HTTP_${response.status}` }
+    );
+  }
+
+  return (await response.json()) as T;
+}
+
+export function fetchHealth(baseUrl: string): Promise<unknown> {
+  return requestJson<unknown>(baseUrl, "/api/health");
+}
+
+export function fetchNodeHealth(baseUrl: string): Promise<NodeHealthResponse> {
+  return requestJson<NodeHealthResponse>(baseUrl, "/api/health/node");
+}
+
+export async function fetchCards(
+  baseUrl: string,
+  ckbAddress: string
+): Promise<BackendCard[]> {
+  const query = encodeURIComponent(ckbAddress);
+  const res = await requestJson<{ cards: BackendCard[] }>(
+    baseUrl,
+    `/api/cards?ckb_address=${query}`
+  );
+  return Array.isArray(res.cards) ? res.cards : [];
+}
+
+export function createCardApi(
+  baseUrl: string,
+  payload: CreateCardRequest
+): Promise<CreateCardResponse> {
+  return requestJson<CreateCardResponse>(baseUrl, "/api/cards", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export function burnCardApi(
+  baseUrl: string,
+  cardId: string
+): Promise<BurnCardResponse> {
+  return requestJson<BurnCardResponse>(
+    baseUrl,
+    `/api/cards/${encodeURIComponent(cardId)}/burn`,
+    {
+      method: "POST",
+      body: "{}",
+    }
+  );
+}
+
+export function createRusdTopupApi(
+  baseUrl: string,
+  ckbAddress: string,
+  amount: number
+): Promise<TopUpRusdResponse> {
+  return requestJson<TopUpRusdResponse>(baseUrl, "/api/topup/rusd", {
+    method: "POST",
+    body: JSON.stringify({ ckb_address: ckbAddress, amount }),
+  });
+}
+
+export function createLightningTopupApi(
+  baseUrl: string,
+  ckbAddress: string,
+  amount: number
+): Promise<TopUpLightningResponse> {
+  return requestJson<TopUpLightningResponse>(baseUrl, "/api/topup/lightning", {
+    method: "POST",
+    body: JSON.stringify({ ckb_address: ckbAddress, amount }),
+  });
+}
+
+export function chargeInvoiceApi(
+  baseUrl: string,
+  apiKey: string,
+  invoice: string
+): Promise<ChargeResponse> {
+  return requestJson<ChargeResponse>(baseUrl, "/api/v1/charge", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey.trim()}`,
+    },
+    body: JSON.stringify({ invoice: invoice.trim() }),
+  });
+}

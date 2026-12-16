@@ -1,0 +1,114 @@
+export type CardStatus = "ACTIVE" | "BURNED" | "EXPIRED";
+
+export type CardThemeVariant = "blue" | "copper" | "silver";
+
+export interface ApiErrorEnvelope {
+  error: {
+    code: string;
+    message: string;
+  };
+}
+
+/** Matches GET /api/cards?ckb_address=... response item in docs/api-spec.md */
+export interface BackendCard {
+  card_id: string;
+  label: string;
+  asset: string;
+  status: CardStatus;
+  spend_cap: number;
+  spent_amount: number;
+  reserved_amount: number;
+  remaining: number;
+  expires_at: string;
+  created_at: string;
+}
+
+/** UI-enriched card model supporting both real API cards and labeled demo metadata */
+export interface DashboardCard extends BackendCard {
+  last_four: string;
+  variant: CardThemeVariant;
+  connection_label: string;
+  reclaimed_amount?: number;
+  is_demo?: boolean;
+  /** Optional relative TTL used for demo cards so prerendering never calls Date.now() */
+  demo_expires_in_minutes?: number;
+}
+
+export interface CreateCardRequest {
+  ckb_address: string;
+  label?: string;
+  spend_cap: number;
+  expires_in_hours: number;
+}
+
+export interface CreateCardResponse {
+  card_id: string;
+  api_key: string;
+}
+
+export interface BurnCardResponse {
+  status: "BURNED";
+  reclaimed_amount: number;
+}
+
+export interface NodeChannel {
+  channel_id: string;
+  peer_pubkey: string;
+  state: string;
+  enabled: boolean;
+  local_balance: number;
+  remote_balance: number;
+  capacity: number;
+}
+
+export interface NodeHealthResponse {
+  status: string;
+  version: string;
+  pubkey: string;
+  chain_hash: string;
+  peers_count: number;
+  channel_count: number;
+  total_local_balance: number;
+  total_remote_balance: number;
+  channels: NodeChannel[];
+  latency_ms: number;
+}
+
+export interface TopUpRusdResponse {
+  invoice_string: string;
+}
+
+export interface TopUpLightningResponse {
+  invoice_string: string;
+  payment_hash: string;
+}
+
+export interface ChargeResponse {
+  status: "SETTLED" | "PENDING";
+  payment_hash: string;
+  latency_ms: number;
+}
+
+export type SettlementEventType = "SETTLED" | "BLOCKED" | "BURNED" | "PENDING";
+
+export interface SettlementLogEntry {
+  id: string;
+  type: SettlementEventType;
+  amount_rusd: number;
+  latency_ms?: number;
+  tx_hash?: string;
+  reason?: string;
+  note?: string;
+  http_status?: number;
+  created_at: string;
+  is_demo?: boolean;
+}
+
+export interface ConnectedAppItem {
+  id: string;
+  domain: string;
+  linked_label: string;
+  remaining_rusd: number;
+  status: "ACTIVE" | "REVOKED";
+  is_demo?: boolean;
+}
