@@ -8,6 +8,7 @@ import type {
   NodeHealthResponse,
   TopUpLightningResponse,
   TopUpRusdResponse,
+  VaultResponse,
 } from "@/lib/dashboard/types";
 
 export class FlickPayApiError extends Error {
@@ -83,6 +84,14 @@ export function fetchHealth(baseUrl: string): Promise<unknown> {
 
 export function fetchNodeHealth(baseUrl: string): Promise<NodeHealthResponse> {
   return requestJson<NodeHealthResponse>(baseUrl, "/api/health/node");
+}
+
+export function fetchVault(
+  baseUrl: string,
+  ckbAddress: string
+): Promise<VaultResponse> {
+  const query = encodeURIComponent(ckbAddress);
+  return requestJson<VaultResponse>(baseUrl, `/api/vault?ckb_address=${query}`);
 }
 
 export async function fetchCards(

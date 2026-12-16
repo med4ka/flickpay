@@ -25,12 +25,12 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
   const {
     ckbAddress,
     setCkbAddress,
-    demoVaultBalance,
+    vaultBalance,
     isDemoMode,
     setIsDemoMode,
     backendStatus,
     nodeLatencyMs,
-    apiBaseUrl,
+    publicApiBaseUrl,
   } = useDashboard();
 
   const [walletOpen, setWalletOpen] = useState(false);
@@ -90,10 +90,10 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
         <div
           title={
             backendStatus === "online"
-              ? `Connected to ${apiBaseUrl}${nodeLatencyMs !== null ? ` (${nodeLatencyMs}ms)` : ""}`
+              ? `Connected to ${publicApiBaseUrl}${nodeLatencyMs !== null ? ` (${nodeLatencyMs}ms)` : ""}`
               : isDemoMode
                 ? "Running in Demo Mode (local API offline or optional)"
-                : `API unreachable at ${apiBaseUrl}`
+                : `API unreachable at ${publicApiBaseUrl}`
           }
           className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-[#121620]/85 px-3.5 py-1.5 text-[12px] font-medium text-[#D6DCE8] sm:text-[12.5px]"
         >
@@ -123,7 +123,7 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
             </span>
             <span className="text-white/35">·</span>
             <span className="tabular-nums text-white">
-              {demoVaultBalance.toFixed(2)} RUSD
+              {vaultBalance.toFixed(2)} RUSD
             </span>
             {isDemoMode && (
               <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F6C958]">
@@ -210,8 +210,10 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
 
               <p className="mt-3 border-t border-white/[0.07] pt-2.5 text-[11px] text-slate-400">
                 API Endpoint:{" "}
-                <span className="font-mono text-slate-300">{apiBaseUrl}</span> (
-                {backendStatus})
+                <span className="font-mono text-slate-300">
+                  {publicApiBaseUrl}
+                </span>{" "}
+                ({backendStatus})
               </p>
             </div>
           )}

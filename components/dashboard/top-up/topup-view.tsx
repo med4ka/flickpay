@@ -23,10 +23,18 @@ const DEMO_LIGHTNING_INVOICE =
 const DEMO_RUSD_INVOICE =
   "fibd1000000001demo9flickpay0fiber0rusd0invoice0preview";
 
+// Pinned locale: a bare toLocaleString() formats by the runtime locale, so the
+// server (en-US) and the browser (id-ID) disagree and React hydration fails.
+const satsFormatter = new Intl.NumberFormat("id-ID");
+
+function formatSats(value: number): string {
+  return satsFormatter.format(value);
+}
+
 export function TopUpView() {
   const {
     ckbAddress,
-    demoVaultBalance,
+    vaultBalance,
     isDemoMode,
     apiBaseUrl,
     backendStatus,
@@ -237,7 +245,7 @@ export function TopUpView() {
 
             <p className="text-[12.5px] text-[#9BA5B9] tabular-nums">
               {activeTab === "lightning"
-                ? `(~${estimatedSats.toLocaleString()} sats)`
+                ? `(~${formatSats(estimatedSats)} sats)`
                 : activeTab === "rusd"
                   ? "Membuat Fiber invoice (currency: Fibd) via POST /api/topup/rusd."
                   : "Deposit langsung L1 CKB belum tersedia di backend API saat ini."}
@@ -297,7 +305,7 @@ export function TopUpView() {
 
       {/* Bottom Health Grid */}
       <VaultHealthGrid
-        vaultBalance={demoVaultBalance}
+        vaultBalance={vaultBalance}
         isDemoMode={isDemoMode}
         backendStatus={backendStatus}
         nodeHealth={nodeHealth}

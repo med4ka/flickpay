@@ -57,7 +57,7 @@ export function Navbar() {
         {/* Right: Primary CTA + Mobile Toggle */}
         <div className="flex items-center gap-2.5">
           <Link
-            href="/app"
+            href="/dashboard"
             className="group inline-flex items-center gap-1.5 rounded-[9px] bg-white px-4 py-2 text-[13.5px] font-semibold text-[#0B0D12] shadow-[0_1px_16px_rgba(255,255,255,0.12)] transition-all duration-200 hover:bg-[#F1F5F9] hover:shadow-[0_2px_20px_rgba(255,255,255,0.2)] active:scale-[0.98]"
           >
             <span>Launch App</span>

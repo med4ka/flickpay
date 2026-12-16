@@ -46,6 +46,9 @@ export function SettlementFeed({
               {entry.type === "BLOCKED" && (
                 <ShieldAlertIcon className="mt-0.5 h-5 w-5 shrink-0 text-[#F87171]" />
               )}
+              {entry.type === "FAILED" && (
+                <ShieldAlertIcon className="mt-0.5 h-5 w-5 shrink-0 text-[#F87171]" />
+              )}
               {entry.type === "BURNED" && (
                 <FlameOutlineIcon className="mt-0.5 h-5 w-5 shrink-0 text-[#CBD5E1]" />
               )}
@@ -76,6 +79,20 @@ export function SettlementFeed({
                     <p className="text-[13.5px] font-medium text-white tabular-nums">
                       -{entry.amount_rusd.toFixed(2)} RUSD{" "}
                       <span className="text-white/40">·</span> BLOCKED
+                    </p>
+                    {entry.reason && (
+                      <p className="mt-0.5 text-[12.5px] text-[#9BA5B9]">
+                        ({entry.reason})
+                      </p>
+                    )}
+                  </>
+                )}
+
+                {entry.type === "FAILED" && (
+                  <>
+                    <p className="text-[13.5px] font-medium text-white tabular-nums">
+                      -{entry.amount_rusd.toFixed(2)} RUSD{" "}
+                      <span className="text-white/40">·</span> FAILED
                     </p>
                     {entry.reason && (
                       <p className="mt-0.5 text-[12.5px] text-[#9BA5B9]">

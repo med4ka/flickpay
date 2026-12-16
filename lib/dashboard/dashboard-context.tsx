@@ -15,6 +15,7 @@ import {
   fetchCards,
   fetchHealth,
   fetchNodeHealth,
+  fetchVault,
   FlickPayApiError,
 } from "@/lib/dashboard/api-client";
 import {
@@ -22,6 +23,7 @@ import {
   DEMO_CONNECTED_APPS,
   DEMO_SETTLEMENT_FEED,
 } from "@/lib/dashboard/demo-data";
+import { ledgerToEntry } from "@/lib/dashboard/ledger";
 import type {
   BackendCard,
   CardThemeVariant,
@@ -30,13 +32,24 @@ import type {
   DashboardCard,
   NodeHealthResponse,
   SettlementLogEntry,
+  VaultResponse,
 } from "@/lib/dashboard/types";
 
 export const DEFAULT_DEMO_CKB_ADDRESS =
   "ckb1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqt4352809f2a";
 
+// Empty means "same origin": the browser calls /api/* and the Next.js rewrite
+// forwards it to the Go API, so no CORS preflight is involved.
 export const DEFAULT_API_BASE_URL =
+  process.env.NEXT_PUBLIC_FLICKPAY_API_URL || "";
+
+// What the Connect panel shows as the endpoint an external agent should call.
+// With the rewrite in place the API is reachable at the same origin, but the
+// default value keeps the local dev URL visible before the first request.
+export const PUBLIC_API_BASE_URL =
   process.env.NEXT_PUBLIC_FLICKPAY_API_URL || "http://127.0.0.1:8099";
+
+export const DEMO_VAULT_BALANCE = 420.0;
 
 export type BackendConnectionState = "checking" | "online" | "offline";
 
@@ -73,10 +86,14 @@ function mapBackendCard(
 export interface DashboardContextValue {
   ckbAddress: string;
   setCkbAddress: (address: string) => void;
-  demoVaultBalance: number;
+  /** Vault balance in RUSD: the API value when live, the demo value in Demo Mode. */
+  vaultBalance: number;
+  vault: VaultResponse | null;
+  refreshVault: () => Promise<void>;
   isDemoMode: boolean;
   setIsDemoMode: (value: boolean) => void;
   apiBaseUrl: string;
+  publicApiBaseUrl: string;
   backendStatus: BackendConnectionState;
   setBackendStatus: (status: BackendConnectionState) => void;
   nodeLatencyMs: number | null;
@@ -94,7 +111,6 @@ export interface DashboardContextValue {
   ) => Promise<{ card_id: string; api_key: string; is_demo?: boolean }>;
   burnCard: (cardId: string) => Promise<{ reclaimed_amount: number }>;
   settlementLogs: SettlementLogEntry[];
-  addSettlementLog: (entry: SettlementLogEntry) => void;
   connectedApps: ConnectedAppItem[];
   connectDemoApp: (domain: string) => void;
   revokeDemoApp: (appId: string) => void;
@@ -115,7 +131,8 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [ckbAddress, setCkbAddressState] = useState<string>(
     DEFAULT_DEMO_CKB_ADDRESS
   );
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(true);
+  // Demo Mode is opt-in: the live API is the default view.
+  const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
   const [backendStatus, setBackendStatus] =
     useState<BackendConnectionState>("checking");
   const [nodeLatencyMs, setNodeLatencyMs] = useState<number | null>(null);
@@ -130,7 +147,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [cardsLoading, setCardsLoading] = useState<boolean>(false);
   const [cardsError, setCardsError] = useState<string | null>(null);
 
-  const [sessionLogs, setSessionLogs] = useState<SettlementLogEntry[]>([]);
+  const [vault, setVault] = useState<VaultResponse | null>(null);
   const [demoApps, setDemoApps] =
     useState<ConnectedAppItem[]>(DEMO_CONNECTED_APPS);
   const [sessionApiKeys, setSessionApiKeys] = useState<Record<string, string>>(
@@ -138,6 +155,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   );
 
   const apiBaseUrl = DEFAULT_API_BASE_URL;
+  const publicApiBaseUrl = PUBLIC_API_BASE_URL;
 
   const setCkbAddress = useCallback((address: string) => {
     setCkbAddressState(address.trim());
@@ -154,10 +172,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       delete next[cardId];
       return next;
     });
-  }, []);
-
-  const addSettlementLog = useCallback((entry: SettlementLogEntry) => {
-    setSessionLogs((prev) => [entry, ...prev]);
   }, []);
 
   const loadNodeHealth = useCallback(async () => {
@@ -193,7 +207,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       setNodeHealth(res.health);
       setNodeLatencyMs(res.health.latency_ms);
       setBackendStatus("online");
-      setIsDemoMode(false);
     } else if (res.serverOnline) {
       setBackendStatus("online");
       setNodeHealth(null);
@@ -205,6 +218,23 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       setNodeHealthError(res.error);
     }
   }, [loadNodeHealth]);
+
+  const refreshVault = useCallback(async () => {
+    const addr = ckbAddress.trim();
+    if (!addr) {
+      setVault(null);
+      return;
+    }
+    try {
+      setVault(await fetchVault(apiBaseUrl, addr));
+      setBackendStatus("online");
+    } catch (err) {
+      if (err instanceof FlickPayApiError && err.isNetworkError) {
+        setBackendStatus("offline");
+      }
+      setVault(null);
+    }
+  }, [apiBaseUrl, ckbAddress]);
 
   const refreshCards = useCallback(async () => {
     if (!ckbAddress.trim()) {
@@ -243,7 +273,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setNodeHealth(res.health);
         setNodeLatencyMs(res.health.latency_ms);
         setBackendStatus("online");
-        setIsDemoMode(false);
         setNodeHealthError(null);
       } else if (res.serverOnline) {
         setBackendStatus("online");
@@ -289,6 +318,16 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         }
       });
 
+    fetchVault(apiBaseUrl, addr)
+      .then((res) => {
+        if (cancelled) return;
+        setVault(res);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setVault(null);
+      });
+
     return () => {
       cancelled = true;
     };
@@ -304,6 +343,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
           setCkbAddressState(payload.ckb_address);
         }
         await refreshCards();
+        await refreshVault();
         return { card_id: res.card_id, api_key: res.api_key, is_demo: false };
       }
 
@@ -340,6 +380,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       ckbAddress,
       isDemoMode,
       refreshCards,
+      refreshVault,
       registerSessionApiKey,
     ]
   );
@@ -369,37 +410,22 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
           )
         );
         removeSessionApiKey(cardId);
-        addSettlementLog({
-          id: `tx-burn-${Date.now()}`,
-          type: "BURNED",
-          amount_rusd: reclaimed,
-          note: `Card Burned · ${reclaimed.toFixed(2)} RUSD Returned`,
-          created_at: new Date().toISOString(),
-          is_demo: true,
-        });
         return { reclaimed_amount: reclaimed };
       }
 
       const res = await burnCardApi(apiBaseUrl, cardId);
       removeSessionApiKey(cardId);
-      addSettlementLog({
-        id: `tx-burn-${Date.now()}`,
-        type: "BURNED",
-        amount_rusd: res.reclaimed_amount,
-        note: `Card Burned · ${res.reclaimed_amount.toFixed(2)} RUSD Returned`,
-        created_at: new Date().toISOString(),
-        is_demo: false,
-      });
       await refreshCards();
+      await refreshVault();
       return { reclaimed_amount: res.reclaimed_amount };
     },
     [
-      addSettlementLog,
       apiBaseUrl,
       backendStatus,
       demoCards,
       isDemoMode,
       refreshCards,
+      refreshVault,
       removeSessionApiKey,
     ]
   );
@@ -421,18 +447,22 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const cards = useMemo(() => {
-    if (backendStatus === "online" && !isDemoMode) {
-      return liveCards;
-    }
-    return isDemoMode ? demoCards : liveCards;
-  }, [backendStatus, demoCards, isDemoMode, liveCards]);
+    if (isDemoMode) return demoCards;
+    return liveCards;
+  }, [demoCards, isDemoMode, liveCards]);
 
+  // The live feed is the ledger the API returns; the demo feed is sample data.
   const settlementLogs = useMemo(() => {
-    if (backendStatus === "online" && !isDemoMode) {
-      return sessionLogs;
-    }
-    return isDemoMode ? [...sessionLogs, ...DEMO_SETTLEMENT_FEED] : sessionLogs;
-  }, [backendStatus, isDemoMode, sessionLogs]);
+    if (isDemoMode) return DEMO_SETTLEMENT_FEED;
+    if (!vault) return [];
+    return vault.ledger
+      .map(ledgerToEntry)
+      .filter((entry): entry is SettlementLogEntry => entry !== null);
+  }, [isDemoMode, vault]);
+
+  const vaultBalance = isDemoMode
+    ? DEMO_VAULT_BALANCE
+    : (vault?.vault_rusd_balance ?? 0);
 
   const connectedApps = useMemo(() => {
     return demoApps;
@@ -442,10 +472,13 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     () => ({
       ckbAddress,
       setCkbAddress,
-      demoVaultBalance: 420.0,
+      vaultBalance,
+      vault,
+      refreshVault,
       isDemoMode,
       setIsDemoMode,
       apiBaseUrl,
+      publicApiBaseUrl,
       backendStatus,
       setBackendStatus,
       nodeLatencyMs,
@@ -460,7 +493,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       createCard,
       burnCard,
       settlementLogs,
-      addSettlementLog,
       connectedApps,
       connectDemoApp,
       revokeDemoApp,
@@ -471,8 +503,12 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     [
       ckbAddress,
       setCkbAddress,
+      vaultBalance,
+      vault,
+      refreshVault,
       isDemoMode,
       apiBaseUrl,
+      publicApiBaseUrl,
       backendStatus,
       nodeLatencyMs,
       nodeHealth,
@@ -485,7 +521,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       createCard,
       burnCard,
       settlementLogs,
-      addSettlementLog,
       connectedApps,
       connectDemoApp,
       revokeDemoApp,

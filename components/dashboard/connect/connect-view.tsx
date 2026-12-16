@@ -18,11 +18,12 @@ function parseDomainFromUri(uri: string): string {
 export function ConnectView() {
   const {
     apiBaseUrl,
+    publicApiBaseUrl,
     backendStatus,
     cards,
     burnCard,
     settlementLogs,
-    addSettlementLog,
+    refreshVault,
     connectedApps,
     connectDemoApp,
     revokeDemoApp,
@@ -108,10 +109,11 @@ export function ConnectView() {
           selectedCardId={selectedCardId}
           onSelectCard={setSelectedCardId}
           apiBaseUrl={apiBaseUrl}
+          publicApiBaseUrl={publicApiBaseUrl}
           backendOnline={backendStatus === "online"}
           sessionApiKeys={sessionApiKeys}
           onBurnCard={handleBurnCardKey}
-          onChargeRecorded={addSettlementLog}
+          onCharged={refreshVault}
           logs={apiLogs}
         />
       </div>

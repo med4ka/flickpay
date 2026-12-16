@@ -7,10 +7,7 @@ import {
   ShieldAlertIcon,
 } from "@/components/dashboard/dashboard-icons";
 import { chargeInvoiceApi } from "@/lib/dashboard/api-client";
-import type {
-  DashboardCard,
-  SettlementLogEntry,
-} from "@/lib/dashboard/types";
+import type { DashboardCard, SettlementLogEntry } from "@/lib/dashboard/types";
 
 function maskApiKey(key: string): string {
   if (key.length <= 16) return "flk_live_••••••••842a";
@@ -21,11 +18,15 @@ interface AgentApiPanelProps {
   cards: DashboardCard[];
   selectedCardId: string;
   onSelectCard: (cardId: string) => void;
+  /** Base the browser calls. Empty means "same origin" through the Next rewrite. */
   apiBaseUrl: string;
+  /** Absolute API URL shown to external agents in the endpoint box and cURL. */
+  publicApiBaseUrl: string;
   backendOnline: boolean;
   sessionApiKeys: Record<string, string>;
   onBurnCard: (cardId: string) => Promise<void>;
-  onChargeRecorded: (entry: SettlementLogEntry) => void;
+  /** Reloads the ledger so the feed shows the row the API just wrote. */
+  onCharged: () => Promise<void>;
   logs: SettlementLogEntry[];
 }
 
@@ -34,10 +35,11 @@ export function AgentApiPanel({
   selectedCardId,
   onSelectCard,
   apiBaseUrl,
+  publicApiBaseUrl,
   backendOnline,
   sessionApiKeys,
   onBurnCard,
-  onChargeRecorded,
+  onCharged,
   logs,
 }: AgentApiPanelProps) {
   const [copiedField, setCopiedField] = useState<
@@ -56,7 +58,7 @@ export function AgentApiPanel({
   const selectedCard =
     activeCards.find((c) => c.card_id === selectedCardId) || activeCards[0];
 
-  const chargeEndpoint = `${apiBaseUrl}/api/v1/charge`;
+  const chargeEndpoint = `${publicApiBaseUrl}/api/v1/charge`;
 
   const storedKey = selectedCard
     ? sessionApiKeys[selectedCard.card_id]
@@ -103,30 +105,15 @@ export function AgentApiPanel({
 
     setCharging(true);
     try {
-      const res = await chargeInvoiceApi(apiBaseUrl, tokenToUse, invoiceInput);
-      onChargeRecorded({
-        id: `charge-${Date.now()}`,
-        type: res.status === "SETTLED" ? "SETTLED" : "PENDING",
-        http_status: res.status === "SETTLED" ? 200 : 202,
-        latency_ms: res.latency_ms,
-        amount_rusd: 1.0,
-        tx_hash: `${res.payment_hash.slice(0, 8)}...${res.payment_hash.slice(-4)}`,
-        created_at: new Date().toISOString(),
-        is_demo: false,
-      });
+      await chargeInvoiceApi(apiBaseUrl, tokenToUse, invoiceInput);
       setInvoiceInput("");
+      // The API wrote the ledger row itself, so the feed reads it back instead
+      // of the panel inventing an amount it never saw.
+      await onCharged();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Charge gagal.";
       setChargeError(msg);
-      onChargeRecorded({
-        id: `charge-err-${Date.now()}`,
-        type: "BLOCKED",
-        http_status: 403,
-        amount_rusd: 0,
-        reason: msg.slice(0, 42),
-        created_at: new Date().toISOString(),
-        is_demo: false,
-      });
+      await onCharged();
     } finally {
       setCharging(false);
     }
@@ -350,12 +337,16 @@ export function AgentApiPanel({
                 {log.type === "SETTLED" ? (
                   <span className="truncate text-slate-200 tabular-nums">
                     <span className="font-semibold text-white">
-                      {log.http_status || 200} SETTLED
+                      200 SETTLED
                     </span>{" "}
                     <span className="text-white/35">·</span>{" "}
-                    {log.latency_ms ?? 58}ms{" "}
-                    <span className="text-white/35">·</span> -
-                    {log.amount_rusd.toFixed(2)} RUSD{" "}
+                    {log.latency_ms !== undefined && (
+                      <>
+                        {log.latency_ms}ms{" "}
+                        <span className="text-white/35">·</span>{" "}
+                      </>
+                    )}
+                    -{log.amount_rusd.toFixed(2)} RUSD{" "}
                     {log.tx_hash && (
                       <>
                         <span className="text-white/35">·</span>{" "}
@@ -366,7 +357,7 @@ export function AgentApiPanel({
                 ) : (
                   <span className="truncate text-slate-200">
                     <span className="font-semibold text-white">
-                      {log.http_status || 403} {log.type}
+                      {log.http_status ?? 403} {log.type}
                     </span>{" "}
                     {log.reason && (
                       <>

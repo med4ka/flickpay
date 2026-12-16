@@ -10,7 +10,7 @@ import { useDashboard } from "@/lib/dashboard/dashboard-context";
 export function CardsView() {
   const {
     ckbAddress,
-    demoVaultBalance,
+    vaultBalance,
     isDemoMode,
     setIsDemoMode,
     backendStatus,
@@ -62,9 +62,15 @@ export function CardsView() {
               <p className="text-[12.5px] font-medium text-[#9BA5B9]">
                 Main Vault:
               </p>
-              <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F6C958]">
-                Demo Balance
-              </span>
+              {isDemoMode ? (
+                <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F6C958]">
+                  Demo Balance
+                </span>
+              ) : (
+                <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-300">
+                  Vault RUSD
+                </span>
+              )}
               {backendStatus === "online" && !isDemoMode && (
                 <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-400">
                   Cards Live API
@@ -72,7 +78,7 @@ export function CardsView() {
               )}
             </div>
             <p className="mt-0.5 text-[24px] font-bold tracking-[-0.02em] text-white tabular-nums sm:text-[26px]">
-              {demoVaultBalance.toFixed(2)} RUSD
+              {vaultBalance.toFixed(2)} RUSD
             </p>
           </div>
         </div>
@@ -176,13 +182,17 @@ export function CardsView() {
         />
       </div>
 
-      <CreateCardModal
-        open={modalOpen}
-        defaultCkbAddress={ckbAddress}
-        isDemoMode={isDemoMode || backendStatus !== "online"}
-        onClose={() => setModalOpen(false)}
-        onCreate={createCard}
-      />
+      {/* Mounted only while open: that re-seeds the form's CKB address from the
+          current wallet instead of the value it saw on the first render. */}
+      {modalOpen && (
+        <CreateCardModal
+          open={modalOpen}
+          defaultCkbAddress={ckbAddress}
+          isDemoMode={isDemoMode || backendStatus !== "online"}
+          onClose={() => setModalOpen(false)}
+          onCreate={createCard}
+        />
+      )}
     </div>
   );
 }

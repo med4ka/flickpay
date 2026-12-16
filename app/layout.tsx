@@ -1,7 +1,10 @@
 import type { Metadata } from "next";
+import type { ReactNode } from "react";
 import { Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
+// globals.css maps --font-sans/--font-mono onto these two variables, so the
+// names have to match or Tailwind falls back to the system stack.
 const inter = Inter({
   variable: "--font-inter",
   subsets: ["latin"],
@@ -15,20 +18,21 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "FlickPay — Disposable Spend-Capped RUSD Cards for Web3 & AI Agents",
+  title: {
+    default: "FlickPay — Spend-capped disposable RUSD cards on Fiber",
+    template: "%s · FlickPay",
+  },
   description:
-    "Create a disposable card for any agent or app. Set a spending limit, lock the recipient, and reclaim what's left on Nervos CKB Fiber Network.",
+    "Issue disposable RUSD cards with a spend cap and expiry, let dApps and AI agents pay Fiber invoices without your keys, and reclaim the unused limit in one click.",
 };
 
-export default function RootLayout({ children }: LayoutProps<"/">) {
+export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${jetbrainsMono.variable} h-full scroll-smooth antialiased dark`}
+      className={`${inter.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#0B0D12] text-white font-sans selection:bg-[#F6C958]/25 selection:text-[#F6C958]">
-        {children}
-      </body>
+      <body className="min-h-full flex flex-col">{children}</body>
     </html>
   );
 }

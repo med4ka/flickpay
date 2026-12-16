@@ -41,9 +41,11 @@ export function VaultHealthGrid({
           <div className="min-w-0 border-l border-white/[0.08] pl-4">
             <div className="flex items-center gap-2">
               <p className="text-[12px] text-[#9BA5B9]">Available Vault</p>
-              <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-[#F6C958]">
-                Demo
-              </span>
+              {isDemoMode && (
+                <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[9.5px] font-semibold uppercase text-[#F6C958]">
+                  Demo
+                </span>
+              )}
             </div>
             <p className="mt-1 text-[20px] font-bold text-white tabular-nums">
               {vaultBalance.toFixed(2)} RUSD

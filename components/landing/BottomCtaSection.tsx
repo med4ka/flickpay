@@ -17,7 +17,7 @@ export function BottomCtaSection() {
 
         <div className="mt-6 sm:mt-7">
           <Link
-            href="/app"
+            href="/dashboard"
             className="group inline-flex items-center justify-center gap-2 rounded-[10px] bg-white px-7 py-3.5 text-[15px] font-semibold text-[#0B0D12] shadow-[0_2px_24px_rgba(255,255,255,0.16)] transition-all duration-200 hover:bg-[#F1F5F9] hover:shadow-[0_4px_28px_rgba(255,255,255,0.24)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F6C958] focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0D12] active:scale-[0.98]"
           >
             <span>Launch App</span>

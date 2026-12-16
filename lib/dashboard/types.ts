@@ -89,7 +89,7 @@ export interface ChargeResponse {
   latency_ms: number;
 }
 
-export type SettlementEventType = "SETTLED" | "BLOCKED" | "BURNED" | "PENDING";
+export type SettlementEventType = "SETTLED" | "BLOCKED" | "FAILED" | "BURNED" | "PENDING";
 
 export interface SettlementLogEntry {
   id: string;
@@ -111,4 +111,32 @@ export interface ConnectedAppItem {
   remaining_rusd: number;
   status: "ACTIVE" | "REVOKED";
   is_demo?: boolean;
+}
+
+/** One row of the ledger as GET /api/vault returns it. */
+export interface LedgerRow {
+  id: string;
+  card_id: string;
+  card_label: string;
+  direction: string;
+  amount: number;
+  asset: string;
+  status: string;
+  block_reason: string | null;
+  payment_hash: string | null;
+  latency_ms: number | null;
+  created_at: string;
+}
+
+/** Matches GET /api/vault?ckb_address=... in docs/api-spec.md */
+export interface VaultResponse {
+  ckb_address: string;
+  vault_rusd_balance: number;
+  active_cards: number;
+  total_cards: number;
+  total_spend_cap: number;
+  total_spent: number;
+  total_reserved: number;
+  total_remaining: number;
+  ledger: LedgerRow[];
 }
