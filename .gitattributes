@@ -1,0 +1,6 @@
+# The repo stores LF. Without this, a Windows checkout (core.autocrlf=true)
+# turns every Go file into CRLF and `gofmt -l .` reports the whole tree.
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.jpg binary

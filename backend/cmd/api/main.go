@@ -45,6 +45,7 @@ func main() {
 	handlers := router.Handlers{
 		Health: handler.NewHealth(service.NewHealth(node)),
 		Card:   handler.NewCard(service.NewCardService(cards)),
+		Vault:  handler.NewVault(service.NewVaultService(cards)),
 		Topup:  handler.NewTopup(service.NewTopup(node)),
 		Charge: handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{
 			SettleTimeout: cfg.ChargeSettleTimeout,

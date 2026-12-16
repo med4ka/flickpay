@@ -41,6 +41,8 @@ func Register(app *fiber.App, h Handlers) {
 	api.Get("/cards", h.Card.List)
 	api.Post("/cards/:id/burn", h.Card.Burn)
 
+	api.Get("/vault", h.Vault.Summary)
+
 	api.Post("/topup/rusd", h.Topup.RUSD)
 	api.Post("/topup/lightning", h.Topup.Lightning)
 
@@ -52,6 +54,7 @@ func Register(app *fiber.App, h Handlers) {
 type Handlers struct {
 	Health *handler.Health
 	Card   *handler.Card
+	Vault  *handler.Vault
 	Topup  *handler.Topup
 	Charge *handler.Charge
 }
