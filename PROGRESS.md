@@ -169,3 +169,33 @@
   - Origin ditulis sebagai satu konstanta `allowedOrigin` (bukan `*`), supaya situs lain tidak bisa membaca respons yang memuat token kartu. Belum dibuat env var; kalau nanti dashboard di-deploy, ini yang perlu dijadikan konfigurasi.
   - Tidak memakai `AllowCredentials`, karena autentikasi lewat header `Authorization`, bukan cookie.
 - **Skipped**: konfigurasi origin lewat environment (masih konstanta di `router.go`).
+
+## B8 - Sambung Dashboard Next.js ke API + Endpoint Vault (SELESAI)
+- **Status**: Selesai & Teruji (Next dev + API lokal + PostgreSQL 17 nyata, dicek juga lewat browser Playwright).
+- **File disentuh**:
+  - `next.config.ts` - `rewrites()` meneruskan `/api/:path*` ke `API_URL` (default `http://127.0.0.1:8099`), `redirects()` `/app*` -> `/dashboard*`, dan `allowedDevOrigins` supaya HMR tidak diblokir saat dashboard dibuka di `127.0.0.1:3000`.
+  - `backend/internal/repository/ledger.go` (baru) - `VaultByCKBAddress` (wallet tanpa baris user = saldo 0, bukan 404) dan `LedgerByCKBAddress` (JOIN `flick_cards` + `users`, terbaru dulu, `limit`).
+  - `backend/internal/service/vault.go` (baru) - `VaultSummary`: saldo vault + agregat kartu ACTIVE/unexpired + 50 baris ledger terakhir.
+  - `backend/internal/handler/vault.go` (baru) - `GET /api/vault?ckb_address=...`.
+  - `backend/internal/router/router.go`, `backend/cmd/api/main.go` - route + wiring `Vault`.
+  - `backend/internal/repository/ledger_test.go`, `backend/internal/handler/vault_test.go` (baru) - 5 test.
+  - `lib/dashboard/dashboard-context.tsx` - `apiBaseUrl` jadi same-origin (`""`, lewat rewrite), `publicApiBaseUrl` untuk endpoint yang ditampilkan ke agent, `vault`/`refreshVault`, saldo vault + feed diambil dari API, `isDemoMode` default `false`.
+  - `lib/dashboard/api-client.ts`, `lib/dashboard/types.ts`, `lib/dashboard/ledger.ts` (baru) - `fetchVault`, tipe `VaultResponse`/`LedgerRow`, pemetaan ledger -> entri feed.
+  - `components/dashboard/**` - `demoVaultBalance` -> `vaultBalance`, badge "Demo" hanya saat Demo Mode, feed memakai ledger nyata, panel agent memanggil `refreshVault` setelah charge (tidak lagi mengarang `amount_rusd: 1.0`), `FAILED` ikut dirender.
+  - `components/dashboard/cards/create-card-modal.tsx` - alamat CKB di-reset dari wallet tiap modal dibuka (sebelumnya memakai alamat render pertama, jadi kartu tercetak untuk wallet lama).
+  - `components/dashboard/top-up/topup-view.tsx` - `toLocaleString()` diganti `Intl.NumberFormat("id-ID")` supaya server dan browser tidak beda format (hydration mismatch).
+  - `app/layout.tsx` - metadata FlickPay + font Inter/JetBrains Mono (variabel `--font-inter`/`--font-jetbrains-mono` yang sudah dipakai `globals.css` tapi belum pernah dimuat).
+  - `components/landing/{Navbar,BottomCtaSection}.tsx` - link `/app` (404) -> `/dashboard`.
+  - `.gitignore`, `.gitattributes` (baru), `.env.example`, `README.md`, `docs/api-spec.md`, `PLAN.md`.
+- **Bukti live**:
+  - `GET http://127.0.0.1:3000/api/vault?ckb_address=...` -> `200` (proxy Next ke Go, bukan CORS).
+  - Alur browser: ganti wallet -> modal create terisi alamat baru -> `POST /api/cards` -> kartu muncul di grid -> burn -> feed menampilkan `Card Burned · 7.00 RUSD Returned` tepat satu baris, dengan `direction=BURN_RECLAIM` di DB.
+  - `GET /api/vault` tanpa `ckb_address` -> `400 INVALID_REQUEST`; wallet baru -> semua total 0 dan `ledger: []`.
+  - Tanpa node Fiber: `/api/health/node` -> 503 dan `/api/topup/*` -> 502, dashboard menampilkan statusnya tanpa crash.
+- **Keputusan/penyimpangan**:
+  - Dashboard tidak lagi memanggil `127.0.0.1:8099` dari browser; rewrite membuat satu origin sehingga CORS tidak relevan dan deployment tidak butuh origin tambahan.
+  - Demo Mode sekarang opt-in (default mati). Data contoh tetap ada, tapi hanya muncul kalau sakelar dinyalakan, dan tetap diberi label `Demo`.
+  - Angka amount pada feed charge tidak lagi dikarang frontend; feed membaca baris ledger yang ditulis backend.
+  - `vault_rusd_balance` sengaja ditampilkan apa adanya (0) daripada angka demo, karena top-up belum mengkredit vault.
+- **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (dengan `TEST_DATABASE_URL` ke PostgreSQL lokal, termasuk 5 test baru), `npm run lint` bersih, `npx tsc --noEmit` bersih, `npm run build` sukses.
+- **Skipped**: SSE/WebSocket untuk feed (ledger dibaca per aksi), `paired_apps` + `/api/connect/pair` (panel Connect masih simulasi dan mengatakannya di layar), endpoint `get_cch_order`, kredit vault setelah invoice top-up dibayar, signature CCC di `POST /api/cards`.

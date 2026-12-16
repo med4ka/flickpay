@@ -2,17 +2,17 @@
 
 FlickPay is a prepaid spending card for the CKB Fiber Network. A user creates a card with a spend cap and gets a `flk_live_` API token. That token pays Fiber invoices up to the cap, and burning the card revokes the token and returns the unused limit.
 
-This repository holds the backend for the hackathon build: Go 1.26, Fiber v3, PostgreSQL 17, and a JSON-RPC client that talks to a real `fnn` node. The numbers in the test output below came from a running Fiber devnet.
-
-All backend code lives in `backend/`. The Next.js app at the repository root is still the untouched `create-next-app` scaffold, so nothing in this README depends on it; the screenshots in the root (`FlickPay-V2-*.png`) show the intended UI.
+This repository holds a hackathon build: a Go 1.26 + Fiber v3 + PostgreSQL 17 API that talks to a real `fnn` node, and a Next.js 16 app with a landing page and a three-menu dashboard wired to that API. The numbers in the test output below came from a running Fiber devnet.
 
 ## Architecture
 
 ```
-client ── HTTP ──> Fiber v3 API ── GORM ──> PostgreSQL 17
-                        │
-                        └── JSON-RPC ──> fnn node (Fiber Network)
+browser ── /api/* ──> Next.js (rewrite) ──> Fiber v3 API ──> PostgreSQL 17
+                                                  │
+                                                  └── JSON-RPC ──> fnn node
 ```
+
+The browser never calls the Go API directly. It requests `/api/*` on its own origin and the Next.js server forwards that to `API_URL` (default `http://127.0.0.1:8099`), so no CORS preflight is involved and the dashboard works on any host or port. The CORS middleware on the Go side stays for clients that do call it from a browser.
 
 A charge goes through these steps:
 
@@ -35,15 +35,23 @@ Card burn runs under the same row lock: status becomes `BURNED`, `api_key_hash` 
 | `backend/cmd/api` | Entrypoint, wiring, graceful shutdown |
 | `backend/internal/config` | Environment loading, GORM connection and pool |
 | `backend/internal/fibernode` | JSON-RPC client, node/invoice/channel/payment types |
-| `backend/internal/service` | Policy engine, card lifecycle, node health, top-up |
+| `backend/internal/service` | Policy engine, card lifecycle, node health, top-up, vault summary |
 | `backend/internal/handler` | HTTP layer and the error envelope |
-| `backend/internal/repository` | GORM models, AutoMigrate, atomic card queries |
+| `backend/internal/repository` | GORM models, AutoMigrate, atomic card queries, ledger reads |
 | `backend/internal/router` | Route table |
+| `app/` | Next.js App Router: landing page and the `/dashboard` menus |
+| `components/landing` | Hero, spending-cap section, cards showcase, footer |
+| `components/dashboard` | Cards, Connect, Top-Up screens and the shared shell |
+| `lib/dashboard` | API client, dashboard context, ledger mapping, QR renderer |
 | `backend/Dockerfile` | Multi-stage build for the API image |
 | `docker-compose.yml` | PostgreSQL + API stack |
 | `docs/api-spec.md` | Endpoint contract for the frontend team |
 
-## Running with Docker
+## Running
+
+Two processes: the Go API and the Next.js app. The API needs PostgreSQL and a Fiber node; the app needs nothing but the API.
+
+### 1. API with Docker
 
 Requirements: Docker with Compose v2, and a Fiber node reachable from the API container.
 
@@ -69,7 +77,7 @@ Port 5432 must be free. When a local PostgreSQL already listens there, run `POST
 
 Compose does not start a Fiber node. The devnet behind these results is a fiber-forge trio (`nervos/fiber:0.9.0-rc7` on 8300/8301/8302 plus a CKB dev chain on 8114), started separately. The API reaches it at `host.docker.internal:8300` by default; override `FIBER_RPC_URL` for another node. A node without a funded channel cannot pay, and the API reports `PAYMENT_FAILED` in that case.
 
-### Running without Docker
+### 2. API without Docker
 
 ```bash
 cd backend
@@ -79,11 +87,33 @@ go run ./cmd/api
 
 Needs Go 1.26 and a local PostgreSQL database named `flickpay`. Tables are created on startup by GORM AutoMigrate.
 
-`cmd/api` reads `.env` from the working directory before it loads the config, so copying the example is enough. Variables already set in the shell win over the file, which keeps CI and container settings authoritative. Every setting has a default, so `.env` is optional; without it the server listens on `:8080`, while `backend/.env.example` sets `PORT=8099` to match the Docker path. A missing `.env` is not an error.
+`cmd/api` reads `.env` from the working directory before it loads the config, so copying the example is enough. Variables already set in the shell win over the file, which keeps CI and container settings authoritative. Every setting has a default, so `.env` is optional; without it the server listens on `:8080`, while `backend/.env.example` sets `PORT=8099` to match the Docker path.
+
+### 3. Web app
+
+```bash
+npm install
+npm run dev
+```
+
+Then open <http://localhost:3000>. `API_URL` tells the Next.js server where the Go API lives (default `http://127.0.0.1:8099`); copy `.env.example` to `.env` to change it. `NEXT_PUBLIC_FLICKPAY_API_URL` is optional and only used when a browser should call the API directly instead of through the rewrite.
+
+Pages:
+
+| Route | What it does |
+|---|---|
+| `/` | Landing page: positioning, spend-cap explainer, live testnet badge |
+| `/dashboard` | Cards: vault summary, card grid with spend progress, create and burn |
+| `/dashboard/connect` | Agent API panel (endpoint, masked key, cURL, live charge tester) |
+| `/dashboard/top-up` | RUSD invoice with QR, Lightning tab, node and channel health |
+
+`/app` redirects to `/dashboard` because the PRD names the dashboard that way.
+
+The dashboard keeps a **Demo Mode** toggle in the wallet popover. It is off by default and only swaps in sample cards, sample ledger rows and a sample balance so the UI is presentable when the API is not running. Anything with real data behind it says so: the wallet address, card list, spend bars, burn results, the ledger feed and node health all come from the API.
 
 ## API
 
-Eight endpoints. Request and response bodies are documented in [`docs/api-spec.md`](docs/api-spec.md).
+Nine endpoints. Request and response bodies are documented in [`docs/api-spec.md`](docs/api-spec.md).
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -92,6 +122,7 @@ Eight endpoints. Request and response bodies are documented in [`docs/api-spec.m
 | POST | `/api/cards` | Create a card, return its token once |
 | GET | `/api/cards?ckb_address=` | List cards with remaining and spent amounts |
 | POST | `/api/cards/:id/burn` | Revoke a card and reclaim its limit |
+| GET | `/api/vault?ckb_address=` | Vault balance, card totals and the newest ledger rows |
 | POST | `/api/topup/rusd` | Fiber invoice for a RUSD top-up |
 | POST | `/api/topup/lightning` | BTC Lightning top-up through CCH |
 | POST | `/api/v1/charge` | Policy engine: token in, settled payment out |
@@ -104,7 +135,7 @@ Registered endpoints report failures in one envelope:
 
 An unknown path returns Fiber's plain-text `404 Not Found`, since no route matches it.
 
-CORS is on: the API only answers browsers from `http://localhost:3000`, allows `GET` and `POST`, and accepts the `Authorization` and `Content-Type` headers. Any other origin gets no CORS header, so the browser blocks the response. Details are in [`docs/api-spec.md`](docs/api-spec.md).
+CORS is on for direct callers: the API only answers browsers from `http://localhost:3000`, allows `GET` and `POST`, and accepts the `Authorization` and `Content-Type` headers. The dashboard itself does not need it because of the rewrite above. Details are in [`docs/api-spec.md`](docs/api-spec.md).
 
 ## Tests
 
@@ -123,6 +154,8 @@ $env:TEST_DATABASE_URL = "postgres://postgres:postgres@localhost:5432/flickpay?s
 go test ./... -count=1
 ```
 
+Without `TEST_DATABASE_URL` those tests skip instead of failing, so the unit and handler tests still run anywhere.
+
 End-to-end coverage is `backend/test_e2e.ps1`. It drives B1 through B5 over HTTP, checks the ledger with `psql`, and removes the user it created:
 
 ```powershell
@@ -130,6 +163,14 @@ powershell -File backend/test_e2e.ps1
 ```
 
 Parameters: `-ApiBase` (default `http://127.0.0.1:8099`), `-NodeBase` (`8300`), `-InvoicerBase` (`8301`), `-DatabaseUrl`, `-Psql`.
+
+Frontend:
+
+```bash
+npm run lint
+npx tsc --noEmit
+npm run build
+```
 
 ### E2E result
 
@@ -229,8 +270,12 @@ What the build does, and where the seams are.
 |---|---|
 | BTC Lightning top-up works | The endpoint calls the real `receive_btc` RPC. The devnet image `nervos/fiber:0.9.0-rc7` ships no CCH module and answers `-32601 Method not found`, so the API returns `501 CCH_NOT_AVAILABLE`. Point it at a node with an LND backend and the 201 path becomes reachable. |
 | Top-up invoices start with `fibt1` | The devnet accepts only `currency: "Fibd"`, so they start with `fibd1`. `Fibt`, `Fibb`, and `RUSD` are rejected with `Currency must be Fibd with the chain network`. |
-| RUSD top-up credits the vault | It does not. The API mints an invoice the user pays; no listener watches for settlement yet, so `vault_rusd_balance` stays at 0. Spend caps are enforced on the card and payments settle over the node's channels. |
-| Card creation requires a wallet signature | It does not. The PRD mentions a CCC wallet signature on `POST /api/cards`; this build accepts any address string. Charges are authenticated by the card token. |
+| RUSD top-up credits the vault | It does not. The API mints an invoice the user pays; no listener watches for settlement yet, so `vault_rusd_balance` stays at 0 and `GET /api/vault` reports that real zero. Spend caps are enforced on the card and payments settle over the node's channels. |
+| The dashboard shows a vault balance | It shows the real `vault_rusd_balance`, which is 0 for the reason above. The `420.00 RUSD` figure only appears with Demo Mode on, and the UI labels it `Demo Balance` in that case. |
+| The settlement feed is live | It is not a WebSocket/SSE stream. It is the ledger the API returns from Postgres (`GET /api/vault`), refreshed after each action. New rows appear only when something calls the API. |
+| Card creation requires a wallet signature | It does not. The PRD mentions a CCC wallet signature on `POST /api/cards`; this build accepts any address string typed into the wallet popover. Charges are authenticated by the card token. |
+| dApp pairing works | The left column of `/dashboard/connect` is a frontend simulation. There is no `paired_apps` table and no `/api/connect/pair` endpoint in this build; the panel states that on screen. |
+| CKB Native top-up works | The tab is present and disabled with a "Coming Soon" badge. No backend endpoint accepts an L1 CKB deposit. |
 | Tests run without external services | Unit tests do. Repository tests need PostgreSQL (`TEST_DATABASE_URL`), and the E2E script needs a running API, PostgreSQL, and two Fiber nodes with a channel between them. |
 | Amounts are exact | Columns are `numeric(20,6)`, but values move through `float64` in Go. Cap arithmetic runs on integer millionths; display values can still round. `backend/internal/repository/model.go` marks this with a `ponytail:` comment. |
 | A charge that runs long answers `202 PENDING` | That branch exists in `backend/internal/service/charge.go`: a payment still inflight when `CHARGE_SETTLE_TIMEOUT` expires leaves the reservation held and returns `202`. On this devnet payments settle in about a second, so no run here produced one. The behaviour is read from the code, not from a live call. |

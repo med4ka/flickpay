@@ -8,6 +8,8 @@ Money is expressed in whole units (1 = 1 RUSD / 1 CKB). The database stores `num
 
 ## CORS
 
+The dashboard does not rely on CORS: it calls `/api/*` on its own origin and Next.js rewrites that to the Go API (see `API_URL` in `next.config.ts`). The middleware below stays for clients that call the API directly from a browser.
+
 The API answers browser requests from `http://localhost:3000` (the Next.js dev server) only. Other origins get no `Access-Control-Allow-Origin` header, so the browser blocks the response.
 
 Preflight (`OPTIONS`) is answered with 204 and these values:
@@ -173,6 +175,55 @@ Response 200:
 
 Errors: 400 `INVALID_REQUEST` (id is not a UUID), 400 `ALREADY_BURNED`, 404 `NOT_FOUND`, 500 `INTERNAL_ERROR`.
 
+## B4. Vault summary and ledger
+
+### `GET /api/vault?ckb_address=...`
+
+One call for the whole dashboard: the vault balance, the aggregate of every card
+that address owns, and the newest ledger rows.
+
+Response 200:
+
+```json
+{
+  "ckb_address": "ckt1q...",
+  "vault_rusd_balance": 0,
+  "active_cards": 1,
+  "total_cards": 2,
+  "total_spend_cap": 15,
+  "total_spent": 1,
+  "total_reserved": 0,
+  "total_remaining": 9,
+  "ledger": [
+    {
+      "id": "01a2...",
+      "card_id": "01a2...",
+      "card_label": "coffee",
+      "direction": "CHARGE",
+      "amount": 1,
+      "asset": "Fibd",
+      "status": "SETTLED",
+      "block_reason": null,
+      "payment_hash": "0x...",
+      "latency_ms": 208,
+      "created_at": "2026-12-16T09:14:20Z"
+    }
+  ]
+}
+```
+
+- `vault_rusd_balance` is the owner row's balance. No top-up path credits it yet,
+  so it stays `0`; the field exists so the UI reads a real column instead of a
+  hardcoded number.
+- The `*_total` fields only count cards that are `ACTIVE` and unexpired, so
+  `total_remaining` is spendable headroom, not a card count.
+- `ledger` returns at most 50 rows, newest first, and is always an array
+  (`[]` for a wallet with no activity).
+- `direction` is `CHARGE` or `BURN_RECLAIM`; `status` is `SETTLED`, `BLOCKED`, or
+  `FAILED`. `block_reason` carries the policy message for the two rejected states.
+
+Errors: 400 `INVALID_REQUEST` when `ckb_address` is missing, 500 `INTERNAL_ERROR`.
+
 ## B5. Top-up
 
 ### `POST /api/topup/rusd`
@@ -269,6 +320,7 @@ The invoice amount always comes from the node, never from the client. An invoice
 | POST | `/api/cards` | none | 201 card_id + api_key |
 | GET | `/api/cards?ckb_address=` | none | 200 card list |
 | POST | `/api/cards/:id/burn` | none | 200 status + reclaimed_amount |
+| GET | `/api/vault?ckb_address=` | none | 200 vault totals + ledger |
 | POST | `/api/topup/rusd` | none | 201 invoice_string |
 | POST | `/api/topup/lightning` | none | 201 invoice + hash, or 501 on devnet |
 | POST | `/api/v1/charge` | Bearer `flk_live_...` | 200 SETTLED, or 202 PENDING |

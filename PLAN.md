@@ -41,3 +41,10 @@
   - [x] `AllowOrigins: http://localhost:3000`, `AllowMethods: GET, POST`, `AllowHeaders: Authorization, Content-Type`.
   - [x] `internal/router/router_test.go`: preflight, simple request, dan penolakan origin asing.
   - [x] Verifikasi: preflight 204 dengan header benar di container, E2E 49/49 PASS, `go test ./...` hijau.
+- [x] **B8: Sambung Dashboard Next.js ke API (frontend + endpoint vault).**
+  - [x] Rewrite `/api/*` di `next.config.ts` (`API_URL`), redirect `/app*` -> `/dashboard*`, `allowedDevOrigins`.
+  - [x] Endpoint `GET /api/vault?ckb_address=...` (saldo vault + total kartu + 50 baris ledger terakhir) + test.
+  - [x] Dashboard membaca saldo vault, kartu, dan feed settlement dari API; Demo Mode jadi opt-in.
+  - [x] Perbaikan: link `/app` yang 404, alamat di modal create-card yang basi, hydration mismatch `toLocaleString()`, font Inter/JetBrains Mono yang tidak pernah dimuat.
+  - [x] `.gitignore` dirapikan, `.gitattributes` ditambah, README + `docs/api-spec.md` diperbarui.
+  - [x] Verifikasi: `go test ./...` (DB nyata), `npm run lint`, `tsc --noEmit`, `npm run build`, cek browser Playwright.
