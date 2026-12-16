@@ -1,6 +1,4 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
-# dependencies
+# Dependencies
 /node_modules
 /.pnp
 .pnp.*
@@ -10,42 +8,22 @@
 !.yarn/releases
 !.yarn/versions
 
-# testing
-/coverage
-
-# next.js
+# Next.js
 /.next/
 /out/
-
-# production
 /build
+next-env.d.ts
 
-# misc
-.DS_Store
-*.pem
+# TypeScript
+*.tsbuildinfo
 
-# debug
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-.pnpm-debug.log*
-
-# env files (can opt-in for committing if needed)
+# Env files: examples are committed, real values never are
 .env*
 !.env.example
 !**/.env.example
 
-# vercel
+# Vercel
 .vercel
-
-# typescript
-*.tsbuildinfo
-next-env.d.ts
-
-# Environment
-.env
-.env.local
-*.env
 
 # Go
 backend/backend
@@ -54,22 +32,24 @@ backend/*.exe
 backend/tmp/
 backend/vendor/
 
-# Testing & Coverage
+# Test output
+/coverage
 *.out
 coverage.txt
-*.log
 
-# OS & IDE
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Local database dumps
+*.sql
+*.dump
+
+# OS & editors
 .DS_Store
 Thumbs.db
 .idea/
 .vscode/
-
-# Database dumps
-*.sql
-*.dump
-
-# Large UI Screenshots
-FlickPay-V2-Top-Up.png
-FlickPay-V2-Connect.png
-FlickPay-V2-Cards.png
