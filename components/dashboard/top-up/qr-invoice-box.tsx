@@ -60,7 +60,7 @@ export function QrInvoiceBox({
           />
         ) : (
           <div className="text-center text-[11px] font-medium text-slate-500">
-            Generate invoice untuk QR
+            Generate an invoice for the QR
           </div>
         )}
       </div>
@@ -91,7 +91,7 @@ export function QrInvoiceBox({
           </div>
         ) : (
           <p className="text-[13px] text-[#9BA5B9]">
-            Masukkan nominal lalu klik tombol Generate untuk membuat invoice.
+            Enter an amount, then press Generate to mint the invoice.
           </p>
         )}
       </div>

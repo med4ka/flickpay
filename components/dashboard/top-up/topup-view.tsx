@@ -91,20 +91,18 @@ export function TopUpView() {
 
     if (activeTab === "ckb") {
       setErrorMsg(
-        "Metode CKB Native belum tersedia di backend saat ini (Coming Soon)."
+        "CKB Native deposits are not wired yet: there is no endpoint that watches L1 deposits."
       );
       return;
     }
 
     if (!ckbAddress.trim()) {
-      setErrorMsg(
-        "Alamat CKB belum diisi. Klik tombol wallet di kanan atas untuk mengisi ckb_address."
-      );
+      setErrorMsg("Set a vault wallet first, then generate an invoice.");
       return;
     }
 
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setErrorMsg("Nominal top-up harus lebih besar dari 0.");
+      setErrorMsg("The top-up amount must be greater than 0.");
       return;
     }
 
@@ -131,17 +129,17 @@ export function TopUpView() {
         },
       });
       setInfoMsg(
-        "Invoice dibuat node. Saldo vault bertambah otomatis setelah invoice dibayar dan statusnya menjadi PAID."
+        "Invoice minted by the node. The vault balance moves once the invoice is paid and the node reports PAID."
       );
       await Promise.all([refreshTopups(), refreshVault()]);
     } catch (err) {
       if (err instanceof FlickPayApiError && err.code === "CCH_NOT_AVAILABLE") {
         setErrorMsg(
-          `CCH tidak tersedia di node ini (${err.message}). Pakai tab RUSD Direct untuk invoice nyata.`
+          `CCH is not available on this node (${err.message}). Use the RUSD Direct tab for a real invoice.`
         );
       } else {
         setErrorMsg(
-          err instanceof Error ? err.message : "Gagal membuat invoice top-up."
+          err instanceof Error ? err.message : "Could not create the top-up invoice."
         );
       }
     } finally {
@@ -153,17 +151,18 @@ export function TopUpView() {
     activeTab === "lightning"
       ? "Bitcoin Lightning (CCH)"
       : activeTab === "rusd"
-        ? "Fiber Invoice (Fibd)"
-        : "CKB Native Deposit";
+        ? "Fiber invoice (Fibd)"
+        : "CKB Native deposit";
 
   const buttonLabel =
     activeTab === "lightning"
-      ? "Generate Lightning Invoice"
+      ? "Generate Lightning invoice"
       : activeTab === "rusd"
-        ? "Generate Fiber Invoice"
-        : "CKB Native Coming Soon";
+        ? "Generate Fiber invoice"
+        : "CKB Native — not available";
 
   const stage = stageFor(railTopup);
+  const canGenerate = Boolean(ckbAddress) && activeTab !== "ckb";
 
   return (
     <div className="space-y-6">
@@ -177,7 +176,7 @@ export function TopUpView() {
             onClick={() => void refreshNodeHealth()}
             className="rounded-lg border border-white/10 bg-white/[0.04] px-3 py-1.5 text-[12px] text-slate-300 hover:bg-white/[0.08]"
           >
-            Cek Kesehatan Node
+            Check node health
           </button>
         )}
       </div>
@@ -193,11 +192,11 @@ export function TopUpView() {
                 htmlFor="topup-amount-input"
                 className="text-[13.5px] font-medium text-[#CBD5E1]"
               >
-                Top-Up Amount
+                Top-up amount
               </label>
               {activeTab === "ckb" && (
                 <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-                  Coming Soon
+                  Not available
                 </span>
               )}
             </div>
@@ -208,7 +207,7 @@ export function TopUpView() {
                 type="number"
                 step="0.01"
                 min="0.01"
-                disabled={activeTab === "ckb"}
+                disabled={!canGenerate}
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="50.00"
@@ -221,11 +220,17 @@ export function TopUpView() {
 
             <p className="text-[12.5px] text-[#9BA5B9] tabular-nums">
               {activeTab === "lightning"
-                ? "Invoice Lightning dibuat lewat CCH; butuh node dengan backend LND."
+                ? "The Lightning invoice is created through CCH; it needs a node with an LND backend."
                 : activeTab === "rusd"
-                  ? "Invoice Fiber (currency: Fibd) via POST /api/topup/rusd."
-                  : "Deposit langsung L1 CKB belum tersedia di backend API saat ini."}
+                  ? "Fiber invoice (currency: Fibd) via POST /api/topup/rusd."
+                  : "Depositing L1 CKB directly is not implemented in this API yet."}
             </p>
+
+            {!ckbAddress && (
+              <p className="rounded-lg border border-[#F6C958]/25 bg-[#F6C958]/5 px-3 py-2 text-[12.5px] text-[#F6C958]">
+                Set a vault wallet above to mint an invoice for it.
+              </p>
+            )}
 
             {errorMsg && (
               <p className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
@@ -241,10 +246,10 @@ export function TopUpView() {
 
             <button
               type="submit"
-              disabled={loading || activeTab === "ckb"}
+              disabled={loading || !canGenerate}
               className="w-full rounded-xl bg-white py-3 text-[14.5px] font-semibold text-[#0B0D12] shadow-[0_2px_18px_rgba(255,255,255,0.12)] transition-all hover:bg-slate-100 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {loading ? "Generating..." : buttonLabel}
+              {loading ? "Generating…" : buttonLabel}
             </button>
           </form>
 
@@ -254,7 +259,7 @@ export function TopUpView() {
               invoiceString={railTopup?.invoice_string ?? null}
               unavailableText={
                 activeTab === "ckb"
-                  ? "Metode CKB Native belum didukung oleh endpoint backend. Gunakan RUSD Direct atau BTC Lightning."
+                  ? "CKB Native deposits are not supported by the backend. Use RUSD Direct or BTC Lightning."
                   : undefined
               }
             />
@@ -276,7 +281,7 @@ export function TopUpView() {
 
       {nodeHealthError && backendStatus === "online" && (
         <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[12.5px] text-amber-200">
-          Info Node Fiber: {nodeHealthError}
+          Fiber node info: {nodeHealthError}
         </p>
       )}
 
@@ -290,7 +295,7 @@ export function TopUpView() {
 
         {topups.length === 0 ? (
           <p className="py-6 text-center text-[13px] text-slate-400">
-            Belum ada invoice top-up untuk wallet ini.
+            No top-up invoices for this wallet yet.
           </p>
         ) : (
           <ul className="mt-3 divide-y divide-white/[0.07]">
@@ -306,8 +311,8 @@ export function TopUpView() {
                 <span className={statusTone(topup.status)}>{topup.status}</span>
                 <span className="text-[#7E89A0]">
                   {topup.paid_at
-                    ? `paid ${new Date(topup.paid_at).toLocaleString("id-ID")}`
-                    : new Date(topup.created_at).toLocaleString("id-ID")}
+                    ? `paid ${new Date(topup.paid_at).toLocaleString("en-GB")}`
+                    : new Date(topup.created_at).toLocaleString("en-GB")}
                 </span>
                 <span className="text-[#5C6577]" title={topup.payment_hash}>
                   {topup.payment_hash.slice(0, 12)}…

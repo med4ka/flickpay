@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import Link from "next/link";
 import { QrScanIcon } from "@/components/dashboard/dashboard-icons";
 import type { DashboardCard, PairView } from "@/lib/dashboard/types";
 
@@ -37,11 +38,11 @@ export function DappPairingPanel({
 
     const trimmed = pairingUri.trim();
     if (!trimmed) {
-      setErrorMsg("Masukkan dApp Pairing URI atau host dApp terlebih dahulu.");
+      setErrorMsg("Enter the dApp host or pairing URI first.");
       return;
     }
     if (!selectedCardId) {
-      setErrorMsg("Buat Flick Card dulu; pairing butuh kartu yang active.");
+      setErrorMsg("Create a Flick Card first; a pairing needs an ACTIVE card.");
       return;
     }
 
@@ -50,7 +51,7 @@ export function DappPairingPanel({
       await onPair(selectedCardId, trimmed);
       setPairingUri("");
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Gagal menyimpan pairing.");
+      setErrorMsg(err instanceof Error ? err.message : "Could not store the pairing.");
     } finally {
       setBusy(false);
     }
@@ -59,79 +60,90 @@ export function DappPairingPanel({
   return (
     <section className="dashboard-panel flex flex-col justify-between rounded-2xl p-5 sm:p-6">
       <div>
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-[20px] font-bold tracking-[-0.02em] text-white">
-            Connect Web / dApp
-          </h2>
-        </div>
+        <h2 className="text-[20px] font-bold tracking-[-0.02em] text-white">
+          Connect web / dApp
+        </h2>
 
         <p className="mt-1 text-[12.5px] text-[#9BA5B9]">
-          Pairing menyimpan domain yang boleh memakai kartu ini. Tidak ada sesi
-          WebLN yang dinegosiasikan: token kartu tetap satu-satunya kredensial
-          yang bisa memindahkan dana.
+          A pairing records which domain may charge through this card. No WebLN
+          session is negotiated: the card token stays the only credential that can
+          move money, and burning the card revokes every pairing on it.
         </p>
 
-        <form onSubmit={handleConnect} className="mt-4 space-y-3">
-          <div>
-            <label
-              htmlFor="pair-card-select"
-              className="mb-1.5 block text-[11.5px] text-slate-400"
+        {activeCards.length === 0 ? (
+          <div className="mt-4 rounded-xl border border-[#F6C958]/25 bg-[#F6C958]/5 p-4">
+            <p className="text-[13px] font-medium text-white">
+              You need an ACTIVE card first
+            </p>
+            <p className="mt-1 text-[12px] text-[#9BA5B9]">
+              Pairing binds a domain to a card, so create one on the Cards page
+              and come back.
+            </p>
+            <Link
+              href="/dashboard/cards"
+              className="mt-3 inline-flex rounded-lg bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#0B0D12] hover:bg-slate-200"
             >
-              Flick Card
-            </label>
-            <select
-              id="pair-card-select"
-              value={selectedCardId}
-              onChange={(e) => setCardId(e.target.value)}
-              disabled={activeCards.length === 0}
-              className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12]/90 px-4 py-2.5 text-[13.5px] font-medium text-white focus:border-[#F6C958]/60 focus:outline-none disabled:opacity-50"
-            >
-              {activeCards.length === 0 ? (
-                <option value="">Tidak ada kartu Active</option>
-              ) : (
-                activeCards.map((card) => (
+              Go to Cards
+            </Link>
+          </div>
+        ) : (
+          <form onSubmit={handleConnect} className="mt-4 space-y-3">
+            <div>
+              <label
+                htmlFor="pair-card-select"
+                className="mb-1.5 block text-[11.5px] text-slate-400"
+              >
+                Flick Card
+              </label>
+              <select
+                id="pair-card-select"
+                value={selectedCardId}
+                onChange={(e) => setCardId(e.target.value)}
+                className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12]/90 px-4 py-2.5 text-[13.5px] font-medium text-white focus:border-[#F6C958]/60 focus:outline-none"
+              >
+                {activeCards.map((card) => (
                   <option key={card.card_id} value={card.card_id}>
                     {card.label} · {card.remaining.toFixed(2)} {card.asset} left
                   </option>
-                ))
-              )}
-            </select>
-          </div>
+                ))}
+              </select>
+            </div>
 
-          <div className="relative flex items-center">
-            <input
-              type="text"
-              value={pairingUri}
-              onChange={(e) => setPairingUri(e.target.value)}
-              placeholder="app.example.xyz atau https://app.example.xyz?cap=4"
-              aria-label="dApp Pairing URI"
-              className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12]/90 py-3 pr-11 pl-4 text-[13.5px] text-white placeholder:text-[#7C869B] focus:border-[#F6C958]/60 focus:outline-none"
-            />
-            <span className="absolute right-3 text-[#9BA5B9]">
-              <QrScanIcon className="h-5 w-5" />
-            </span>
-          </div>
+            <div className="relative flex items-center">
+              <input
+                type="text"
+                value={pairingUri}
+                onChange={(e) => setPairingUri(e.target.value)}
+                placeholder="app.example.xyz or https://app.example.xyz?cap=4"
+                aria-label="dApp pairing URI"
+                className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12]/90 py-3 pr-11 pl-4 text-[13.5px] text-white placeholder:text-[#7C869B] focus:border-[#F6C958]/60 focus:outline-none"
+              />
+              <span className="absolute right-3 text-[#9BA5B9]">
+                <QrScanIcon className="h-5 w-5" />
+              </span>
+            </div>
 
-          {errorMsg && <p className="text-[12px] text-red-300">{errorMsg}</p>}
-          {error && <p className="text-[12px] text-red-300">{error}</p>}
+            {errorMsg && <p className="text-[12px] text-red-300">{errorMsg}</p>}
+            {error && <p className="text-[12px] text-red-300">{error}</p>}
 
-          <button
-            type="submit"
-            disabled={busy || activeCards.length === 0}
-            className="w-full rounded-xl bg-white py-3 text-[14.5px] font-semibold text-[#0B0D12] shadow-[0_2px_18px_rgba(255,255,255,0.12)] transition-all hover:bg-slate-100 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {busy ? "Menyimpan..." : "Connect App"}
-          </button>
-        </form>
+            <button
+              type="submit"
+              disabled={busy}
+              className="w-full rounded-xl bg-white py-3 text-[14.5px] font-semibold text-[#0B0D12] shadow-[0_2px_18px_rgba(255,255,255,0.12)] transition-all hover:bg-slate-100 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {busy ? "Saving…" : "Connect app"}
+            </button>
+          </form>
+        )}
 
         <div className="mt-7">
           <h3 className="text-[16px] font-semibold text-white">
-            Connected Apps
+            Connected apps
           </h3>
 
           {pairs.length === 0 ? (
             <p className="mt-4 rounded-xl border border-white/[0.07] bg-white/[0.02] p-4 text-center text-[13px] text-slate-400">
-              Belum ada Web / dApp yang terhubung.
+              No dApp connected yet.
             </p>
           ) : (
             <ul className="mt-2 divide-y divide-white/[0.08]">

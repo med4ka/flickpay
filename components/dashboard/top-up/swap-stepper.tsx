@@ -10,9 +10,9 @@ interface SwapStepperProps {
 }
 
 const STEP_TITLES: Record<TopUpMethod, [string, string, string]> = {
-  lightning: ["Invoice Fiber dibuat", "CCH menunggu BTC Lightning", "Vault dikredit"],
-  rusd: ["Invoice Fiber dibuat", "Menunggu pembayaran Fiber", "Vault dikredit"],
-  ckb: ["Deposit CKB", "Menunggu konfirmasi", "Vault dikredit"],
+  lightning: ["Fiber invoice created", "CCH waits for the BTC payment", "Vault credited"],
+  rusd: ["Fiber invoice created", "Waiting for the Fiber payment", "Vault credited"],
+  ckb: ["CKB deposit", "Waiting for confirmation", "Vault credited"],
 };
 
 function Step({
@@ -82,12 +82,12 @@ export function SwapStepper({ method, stage }: SwapStepperProps) {
 
       <p className="mt-3 text-[11.5px] text-[#8D97AC]">
         {paid
-          ? "Invoice dilaporkan Paid oleh node, jadi saldo vault sudah dikreditkan."
+          ? "The node reported this invoice Paid, so the vault balance is credited."
           : waiting
-            ? "Invoice sudah dibuat. Halaman ini mengecek status invoice ke node tiap 5 detik; kredit vault terjadi setelah node melaporkan Paid."
+            ? "The invoice exists. This page asks the node for its status every 5 seconds; the vault is credited once the node reports Paid."
             : expired
-              ? "Invoice ini sudah Expired atau Cancelled, jadi tidak ada saldo yang dikreditkan."
-              : "Belum ada invoice pada tab ini. Generate invoice dulu untuk memulai."}
+              ? "This invoice is Expired or Cancelled, so nothing was credited."
+              : "No invoice on this tab yet. Generate one to start."}
       </p>
     </div>
   );

@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Header } from "@/components/dashboard/header";
 import { Sidebar } from "@/components/dashboard/sidebar";
+import { WalletGate } from "@/components/dashboard/wallet-gate";
 import { WaveBackdrop } from "@/components/dashboard/wave-backdrop";
 
 export function DashboardLayout({ children }: { children: ReactNode }) {
@@ -33,7 +34,10 @@ export function DashboardLayout({ children }: { children: ReactNode }) {
       <div className="relative z-10 flex min-w-0 flex-1 flex-col">
         <Header onOpenMobileMenu={() => setMobileMenuOpen(true)} />
         <main className="flex-1 px-5 pt-5 pb-20 sm:px-8 sm:pt-6 lg:pb-24">
-          <div className="mx-auto w-full max-w-[1220px]">{children}</div>
+          <div className="mx-auto w-full max-w-[1220px]">
+            <WalletGate />
+            {children}
+          </div>
         </main>
       </div>
     </div>

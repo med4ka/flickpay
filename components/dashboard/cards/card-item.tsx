@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { FlickCardArt } from "@/components/dashboard/cards/flick-card-art";
 import type { DashboardCard } from "@/lib/dashboard/types";
 
-// Format durasi dalam menit
+// Formats a duration in minutes as "23h 59m" or "3d 4h".
 function formatDurationMinutes(totalMinutes: number): string {
   if (totalMinutes <= 0) return "Expired";
 
@@ -21,23 +21,17 @@ function formatDurationMinutes(totalMinutes: number): string {
   return `Expires in ${hours}h ${minutes}m`;
 }
 
-// Format countdown kartu
 function formatExpiryCountdown(
   card: DashboardCard,
   nowMs: number | null
 ): string {
   if (card.status === "BURNED") return "Burned";
-
-  if (nowMs === null) {
-    return "Active Window";
-  }
+  if (nowMs === null) return "Active window";
 
   const target = new Date(card.expires_at).getTime();
   const diffMs = target - nowMs;
 
-  if (Number.isNaN(target) || diffMs <= 0) {
-    return "Expired";
-  }
+  if (Number.isNaN(target) || diffMs <= 0) return "Expired";
 
   return formatDurationMinutes(Math.floor(diffMs / 60000));
 }
@@ -48,11 +42,7 @@ interface CardItemProps {
   isBurning: boolean;
 }
 
-export function CardItem({
-  card,
-  onBurn,
-  isBurning,
-}: CardItemProps) {
+export function CardItem({ card, onBurn, isBurning }: CardItemProps) {
   const [confirmBurn, setConfirmBurn] = useState(false);
   const [nowMs, setNowMs] = useState<number | null>(null);
 
@@ -75,10 +65,7 @@ export function CardItem({
 
   const progressPct =
     card.spend_cap > 0
-      ? Math.min(
-        100,
-        Math.max(0, (usedAmount / card.spend_cap) * 100)
-      )
+      ? Math.min(100, Math.max(0, (usedAmount / card.spend_cap) * 100))
       : 0;
 
   const reclaimAmount = Math.max(
@@ -89,8 +76,6 @@ export function CardItem({
   return (
     <article className="dashboard-panel rounded-2xl p-4 transition-colors hover:border-white/[0.15] sm:p-5">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-5">
-
-        {/* Visual Card Miniature */}
         <div className="w-full max-w-[215px] shrink-0 sm:w-[196px]">
           <FlickCardArt
             variant={isBurned ? "silver" : card.variant}
@@ -100,7 +85,6 @@ export function CardItem({
           />
         </div>
 
-        {/* Card Details */}
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
             <h3 className="truncate text-[17px] font-semibold tracking-[-0.01em] text-white">
@@ -114,22 +98,20 @@ export function CardItem({
                 <span>BURNED</span>
                 <span className="text-white/35">·</span>
                 <span className="tabular-nums">
-                  {reclaimAmount.toFixed(2)} {card.asset} Reclaimed
+                  {reclaimAmount.toFixed(2)} {card.asset} reclaimed
                 </span>
               </span>
             </div>
           ) : (
             <div className="mt-2 flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-
               <div className="min-w-0 flex-1 space-y-2.5">
-
-                {/* Status Badge + Connection Subtitle */}
                 <div className="flex flex-wrap items-center gap-2">
                   <span
-                    className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${isActive
-                      ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-400"
-                      : "border-amber-500/35 bg-amber-500/15 text-amber-300"
-                      }`}
+                    className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${
+                      isActive
+                        ? "border-emerald-500/35 bg-emerald-500/15 text-emerald-400"
+                        : "border-amber-500/35 bg-amber-500/15 text-amber-300"
+                    }`}
                   >
                     {isActive ? "Active" : card.status}
                   </span>
@@ -139,15 +121,12 @@ export function CardItem({
                   </span>
                 </div>
 
-                {/* Spending Progress Bar */}
                 <div>
                   <div className="mb-1.5 flex items-center justify-between text-[13px] font-medium tabular-nums">
                     <span className="text-white">
-                      {usedAmount.toFixed(2)} /{" "}
-                      {card.spend_cap.toFixed(2)} {card.asset}{" "}
-                      <span className="font-normal text-[#9BA5B9]">
-                        spent
-                      </span>
+                      {usedAmount.toFixed(2)} / {card.spend_cap.toFixed(2)}{" "}
+                      {card.asset}{" "}
+                      <span className="font-normal text-[#9BA5B9]">spent</span>
                     </span>
 
                     {card.reserved_amount > 0 && (
@@ -165,7 +144,6 @@ export function CardItem({
                   </div>
                 </div>
 
-                {/* Burn & Reclaim Action */}
                 <div className="pt-0.5">
                   {!confirmBurn ? (
                     <button
@@ -174,13 +152,12 @@ export function CardItem({
                       onClick={() => setConfirmBurn(true)}
                       className="inline-flex items-center rounded-lg border border-[#EA580C]/55 bg-[#EA580C]/10 px-3.5 py-1.5 text-[12.5px] font-medium text-[#FB923C] transition-colors hover:border-[#F97316] hover:bg-[#EA580C]/20 disabled:opacity-50"
                     >
-                      Burn &amp; Reclaim{" "}
-                      {card.remaining.toFixed(2)} {card.asset}
+                      Burn &amp; Reclaim {card.remaining.toFixed(2)} {card.asset}
                     </button>
                   ) : (
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-[12px] text-amber-300">
-                        Yakin cabut kartu ini?
+                        Revoke this card for good?
                       </span>
 
                       <button
@@ -192,7 +169,7 @@ export function CardItem({
                         }}
                         className="rounded-lg bg-[#EA580C] px-3 py-1 text-[12px] font-semibold text-white hover:bg-[#DC2626] disabled:opacity-50"
                       >
-                        {isBurning ? "Memproses..." : "Ya, Burn"}
+                        {isBurning ? "Burning…" : "Yes, burn"}
                       </button>
 
                       <button
@@ -201,20 +178,18 @@ export function CardItem({
                         onClick={() => setConfirmBurn(false)}
                         className="rounded-lg border border-white/15 px-2.5 py-1 text-[12px] text-slate-300 hover:bg-white/[0.06]"
                       >
-                        Batal
+                        Cancel
                       </button>
                     </div>
                   )}
                 </div>
               </div>
 
-              {/* Expiration Indicator */}
               <div className="border-t border-white/[0.08] pt-2 text-[12px] text-[#9BA5B9] md:border-t-0 md:border-l md:pt-0 md:pl-4 md:text-right">
                 <span className="whitespace-nowrap">
                   {formatExpiryCountdown(card, nowMs)}
                 </span>
               </div>
-
             </div>
           )}
         </div>

@@ -67,7 +67,7 @@ export function AgentApiPanel({
   // holds a hash, so the panel says that instead of inventing digits.
   const maskedDisplayKey = storedKey
     ? maskApiKey(storedKey)
-    : "Hash tersimpan di server · key hanya tampil saat kartu dibuat";
+    : "Only the hash is stored · the key is shown once, at creation";
 
   const curlSnippet = `curl -X POST ${chargeEndpoint} \\
   -H "Authorization: Bearer $FLICK_KEY" \\
@@ -94,12 +94,12 @@ export function AgentApiPanel({
     const tokenToUse = (manualKey || storedKey || "").trim();
     if (!tokenToUse) {
       setChargeError(
-        "Masukkan Bearer API key (flk_live_...) atau buat kartu baru terlebih dahulu."
+        "Paste a Bearer API key (flk_live_...) or create a card first."
       );
       return;
     }
     if (!invoiceInput.trim()) {
-      setChargeError("Masukkan Fiber invoice string terlebih dahulu.");
+      setChargeError("Paste a Fiber invoice first.");
       return;
     }
 
@@ -111,7 +111,7 @@ export function AgentApiPanel({
       // of the panel inventing an amount it never saw.
       await onCharged();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "Charge gagal.";
+      const msg = err instanceof Error ? err.message : "Charge failed.";
       setChargeError(msg);
       await onCharged();
     } finally {
@@ -142,7 +142,7 @@ export function AgentApiPanel({
             className="w-full rounded-xl border border-white/[0.12] bg-[#0B0D12]/90 px-4 py-2.5 text-[13.5px] font-medium text-white focus:border-[#F6C958]/60 focus:outline-none disabled:opacity-50"
           >
             {activeCards.length === 0 ? (
-              <option value="">Tidak ada kartu Active tersedia</option>
+              <option value="">No ACTIVE card available</option>
             ) : (
               activeCards.map((card) => (
                 <option key={card.card_id} value={card.card_id}>
@@ -192,7 +192,7 @@ export function AgentApiPanel({
             title={
               storedKey
                 ? "Salin Bearer Key sesi ini"
-                : "Key hanya muncul 1x saat kartu dibuat (tidak disimpan di server)"
+                : "The key is shown once at creation; the server keeps only its hash"
             }
             onClick={() => storedKey && copyText(storedKey, "key")}
             className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.04] px-3 py-2 text-[12.5px] font-medium text-white transition-colors hover:bg-white/[0.08] disabled:cursor-not-allowed disabled:opacity-45"
@@ -264,7 +264,7 @@ export function AgentApiPanel({
               onClick={() => setTestOpen((prev) => !prev)}
               className="flex w-full items-center justify-between text-[12.5px] font-medium text-slate-300 hover:text-white"
             >
-              <span>Test Charge Invoice (POST /api/v1/charge)</span>
+              <span>Test a charge (POST /api/v1/charge)</span>
               <span>{testOpen ? "▲" : "▼"}</span>
             </button>
 
@@ -308,13 +308,13 @@ export function AgentApiPanel({
       <div className="mt-6 border-t border-white/[0.08] pt-4">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[15.5px] font-semibold text-white">
-            Settlement Log
+            Settlement log
           </h3>
         </div>
 
         {logs.length === 0 ? (
           <p className="py-4 text-[13px] text-slate-400">
-            Belum ada log API pada sesi ini.
+            No API calls recorded yet for this wallet.
           </p>
         ) : (
           <ul className="divide-y divide-white/[0.07]">

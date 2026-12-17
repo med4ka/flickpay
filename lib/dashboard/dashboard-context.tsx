@@ -249,7 +249,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setCardsError(null);
       } else {
         setCardsError(
-          err instanceof Error ? err.message : "Gagal memuat daftar kartu."
+          err instanceof Error ? err.message : "Could not load the card list."
         );
       }
     } finally {
@@ -286,7 +286,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setBackendStatus("offline");
       }
       setTopupError(
-        err instanceof Error ? err.message : "Gagal memuat daftar top-up."
+        err instanceof Error ? err.message : "Could not load the top-up list."
       );
     }
   }, [apiBaseUrl, ckbAddress]);
@@ -304,7 +304,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
         setBackendStatus("offline");
       }
       setPairsError(
-        err instanceof Error ? err.message : "Gagal memuat daftar koneksi."
+        err instanceof Error ? err.message : "Could not load the pairing list."
       );
     }
   }, [apiBaseUrl, ckbAddress]);
@@ -338,7 +338,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
           ok: false as const,
           serverOnline: false,
           error:
-            err instanceof Error ? err.message : "Backend tidak terjangkau.",
+            err instanceof Error ? err.message : "The backend is unreachable.",
         };
       }
     }

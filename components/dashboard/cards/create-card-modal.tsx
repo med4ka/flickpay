@@ -51,15 +51,15 @@ export function CreateCardModal({
     const trimmedAddr = (ckbAddress || defaultCkbAddress).trim();
 
     if (!trimmedAddr) {
-      setErrorMsg("Alamat CKB wajib diisi.");
+      setErrorMsg("A CKB address is required.");
       return;
     }
     if (!Number.isFinite(parsedCap) || parsedCap <= 0) {
-      setErrorMsg("Spending limit harus lebih besar dari 0.");
+      setErrorMsg("Spend limit must be greater than 0.");
       return;
     }
     if (!Number.isFinite(parsedHours) || parsedHours <= 0) {
-      setErrorMsg("Masa berlaku (jam) harus lebih besar dari 0.");
+      setErrorMsg("Expiry must be greater than 0 hours.");
       return;
     }
 
@@ -78,7 +78,7 @@ export function CreateCardModal({
       setLabel("");
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : "Gagal membuat kartu baru."
+        err instanceof Error ? err.message : "Could not create the card."
       );
     } finally {
       setSubmitting(false);
@@ -113,14 +113,13 @@ export function CreateCardModal({
               Create Flick Card
             </h2>
             <p className="mt-0.5 text-[12.5px] text-slate-400">
-              Kartu baru dibuat melalui POST /api/cards dan tokennya hanya
-              tampil sekali.
+              Minted through POST /api/cards. The token is shown once.
             </p>
           </div>
           <button
             type="button"
             onClick={handleClose}
-            aria-label="Close modal"
+            aria-label="Close dialog"
             className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-white/10 text-slate-400 hover:bg-white/[0.06] hover:text-white"
           >
             ✕
@@ -131,17 +130,17 @@ export function CreateCardModal({
           <div className="space-y-4">
             <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-4">
               <p className="text-[13px] font-semibold text-emerald-300">
-                Kartu berhasil dibuat!
+                Card created
               </p>
               <p className="mt-1 text-[12px] text-slate-300">
-                Simpan API key berikut sekarang. Demi keamanan, backend hanya
-                menampilkan key ini satu kali saja.
+                Copy the API key now. The server only stores its SHA-256 hash, so
+                this is the only time it is shown.
               </p>
             </div>
 
             <div>
               <span className="mb-1 block text-[11.5px] text-slate-400">
-                Bearer API Key
+                Bearer API key
               </span>
               <div className="flex items-center gap-2 rounded-xl border border-white/15 bg-[#0B0D12] px-3 py-2.5">
                 <code className="min-w-0 flex-1 truncate font-mono text-[12px] text-[#F6C958]">
@@ -153,7 +152,7 @@ export function CreateCardModal({
                   className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.05] px-2.5 py-1 text-[12px] font-medium text-white hover:bg-white/[0.1]"
                 >
                   <CopyIcon className="h-3.5 w-3.5" />
-                  <span>{copied ? "Disalin" : "Copy"}</span>
+                  <span>{copied ? "Copied" : "Copy"}</span>
                 </button>
               </div>
             </div>
@@ -163,7 +162,7 @@ export function CreateCardModal({
               onClick={handleClose}
               className="w-full rounded-xl bg-white py-2.5 text-[14px] font-semibold text-[#0B0D12] hover:bg-slate-200"
             >
-              Selesai
+              Done
             </button>
           </div>
         ) : (
@@ -173,14 +172,14 @@ export function CreateCardModal({
                 htmlFor="card-label"
                 className="mb-1.5 block text-[12.5px] font-medium text-slate-300"
               >
-                Nama Kartu / Agent
+                Card / agent name
               </label>
               <input
                 id="card-label"
                 type="text"
                 value={label}
                 onChange={(e) => setLabel(e.target.value)}
-                placeholder="Contoh: OpenClaw AI Agent"
+                placeholder="e.g. OpenClaw research agent"
                 className="w-full rounded-xl border border-white/10 bg-[#0B0D12] px-3.5 py-2.5 text-[14px] text-white placeholder:text-slate-500 focus:border-[#F6C958]/60 focus:outline-none"
               />
             </div>
@@ -191,7 +190,7 @@ export function CreateCardModal({
                   htmlFor="card-cap"
                   className="mb-1.5 block text-[12.5px] font-medium text-slate-300"
                 >
-                  Spend Limit (RUSD)
+                  Spend limit (RUSD)
                 </label>
                 <input
                   id="card-cap"
@@ -209,7 +208,7 @@ export function CreateCardModal({
                   htmlFor="card-expiry"
                   className="mb-1.5 block text-[12.5px] font-medium text-slate-300"
                 >
-                  Masa Berlaku (Jam)
+                  Expires in (hours)
                 </label>
                 <input
                   id="card-expiry"
@@ -228,7 +227,7 @@ export function CreateCardModal({
                 htmlFor="card-ckb-addr"
                 className="mb-1.5 block text-[12.5px] font-medium text-slate-300"
               >
-                CKB Address Pemilik Vault
+                Vault owner CKB address
               </label>
               <input
                 id="card-ckb-addr"
@@ -242,7 +241,7 @@ export function CreateCardModal({
 
             <div>
               <span className="mb-1.5 block text-[12.5px] font-medium text-slate-300">
-                Desain Kartu
+                Card design
               </span>
               <div className="grid grid-cols-3 gap-2">
                 {(
@@ -281,14 +280,14 @@ export function CreateCardModal({
                 onClick={handleClose}
                 className="rounded-xl border border-white/10 px-4 py-2.5 text-[13.5px] font-medium text-slate-300 hover:bg-white/[0.05]"
               >
-                Batal
+                Cancel
               </button>
               <button
                 type="submit"
                 disabled={submitting}
                 className="rounded-xl bg-white px-5 py-2.5 text-[13.5px] font-semibold text-[#0B0D12] hover:bg-slate-200 disabled:opacity-50"
               >
-                {submitting ? "Membuat..." : "Create Card"}
+                {submitting ? "Creating…" : "Create card"}
               </button>
             </div>
           </form>

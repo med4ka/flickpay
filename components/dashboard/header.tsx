@@ -36,7 +36,7 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
     e.preventDefault();
     const trimmed = addressInput.trim();
     if (!trimmed) {
-      setAddressError("Alamat CKB tidak boleh kosong.");
+      setAddressError("A CKB address is required.");
       return;
     }
     setAddressError(null);
@@ -47,12 +47,12 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
   const networkDotColor =
     backendStatus === "offline" ? "bg-[#F59E0B]" : "bg-[#22C55E]";
 
-  // The pill shows what the node actually reports, not a canned string.
+  // The pill reports what the node actually answered, not a canned string.
   const networkLabel =
     backendStatus === "online" && nodeHealth
       ? `Fiber v${nodeHealth.version} · ${nodeHealth.channel_count} channel${nodeHealth.channel_count === 1 ? "" : "s"}`
       : backendStatus === "online"
-        ? "Fiber API online · node unreachable"
+        ? "API online · node unreachable"
         : backendStatus === "checking"
           ? "Connecting to the API…"
           : "API offline";
@@ -66,12 +66,7 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
           aria-label="Open navigation menu"
           className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-slate-200 transition-colors hover:bg-white/[0.08] hover:text-white lg:hidden"
         >
-          <svg
-            viewBox="0 0 20 20"
-            fill="none"
-            aria-hidden="true"
-            className="h-4.5 w-4.5"
-          >
+          <svg viewBox="0 0 20 20" fill="none" aria-hidden="true" className="h-4.5 w-4.5">
             <path
               d="M3.5 6H16.5M3.5 10H16.5M3.5 14H16.5"
               stroke="currentColor"
@@ -131,7 +126,7 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
                   onClick={() => setWalletOpen(false)}
                   className="text-xs text-slate-400 hover:text-white"
                 >
-                  Tutup
+                  Close
                 </button>
               </div>
 
@@ -141,7 +136,7 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
                     htmlFor="ckb-address-input"
                     className="mb-1 block text-[11.5px] text-slate-400"
                   >
-                    CKB address pemilik vault
+                    Vault owner CKB address
                   </label>
                   <input
                     id="ckb-address-input"
@@ -152,8 +147,8 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
                     className="w-full rounded-lg border border-white/10 bg-[#0B0D12] px-3 py-2 font-mono text-[12px] text-white placeholder:text-slate-500 focus:border-[#F6C958]/60 focus:outline-none"
                   />
                   <p className="mt-1 text-[11px] text-slate-500">
-                    Semua angka di dashboard dibaca dari API untuk alamat ini.
-                    Wallet connector CCC belum dipasang di build ini.
+                    Every number on this dashboard is read from the API for this
+                    address. A CCC wallet connector is not wired yet.
                   </p>
                   {addressError && (
                     <p className="mt-1 text-[11.5px] text-red-300">{addressError}</p>
@@ -164,12 +159,12 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
                   type="submit"
                   className="w-full rounded-lg bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#0B0D12] hover:bg-slate-200"
                 >
-                  Simpan Alamat
+                  Save address
                 </button>
               </form>
 
               <p className="mt-3 border-t border-white/[0.07] pt-2.5 text-[11px] text-slate-400">
-                API Endpoint:{" "}
+                API endpoint:{" "}
                 <span className="font-mono text-slate-300">{publicApiBaseUrl}</span>{" "}
                 ({backendStatus})
               </p>

@@ -26,8 +26,8 @@ export function SettlementFeed({ entries }: SettlementFeedProps) {
 
       {entries.length === 0 ? (
         <p className="py-8 text-center text-[13px] text-slate-400">
-          Belum ada baris ledger untuk wallet ini. Charge dan burn akan muncul di
-          sini setelah backend mencatatnya.
+          No ledger rows for this wallet yet. Charges, burns and top-ups appear
+          here once the backend records them.
         </p>
       ) : (
         <ul className="divide-y divide-white/[0.07]">

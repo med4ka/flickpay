@@ -51,7 +51,7 @@ async function requestJson<T>(
     });
   } catch {
     throw new FlickPayApiError(
-      `Tidak dapat menghubungi backend di ${baseUrl || "/api"}. Pastikan server Go berjalan.`,
+      `Could not reach the backend at ${baseUrl || "/api"}. Is the Go server running?`,
       { status: 0, code: "NETWORK_UNREACHABLE", isNetworkError: true }
     );
   }
@@ -71,7 +71,7 @@ async function requestJson<T>(
     }
     const text = await response.text().catch(() => "");
     throw new FlickPayApiError(
-      text || `HTTP ${response.status} dari ${path}`,
+      text || `HTTP ${response.status} from ${path}`,
       { status: response.status, code: `HTTP_${response.status}` }
     );
   }

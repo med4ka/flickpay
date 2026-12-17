@@ -31,7 +31,7 @@ export function ConnectView() {
     const pair = await pairApp(cardId, uri);
     setNotice({
       tone: "success",
-      text: `"${pair.domain}" terhubung ke kartu ${pair.card_label}.`,
+      text: `"${pair.domain}" is now paired with ${pair.card_label}.`,
     });
   };
 
@@ -41,12 +41,12 @@ export function ConnectView() {
       await revokePair(pairingId);
       setNotice({
         tone: "success",
-        text: `Koneksi "${target?.domain ?? pairingId}" dicabut.`,
+        text: `"${target?.domain ?? pairingId}" revoked.`,
       });
     } catch (err) {
       setNotice({
         tone: "error",
-        text: err instanceof Error ? err.message : "Gagal mencabut koneksi.",
+        text: err instanceof Error ? err.message : "Could not revoke the pairing.",
       });
     }
   };
@@ -57,12 +57,12 @@ export function ConnectView() {
       const res = await burnCard(cardId);
       setNotice({
         tone: "success",
-        text: `Key untuk "${target?.label || cardId}" dicabut (Burned). ${res.reclaimed_amount.toFixed(2)} RUSD dikembalikan.`,
+        text: `Key for "${target?.label || cardId}" revoked by burning the card. ${res.reclaimed_amount.toFixed(2)} RUSD returned.`,
       });
     } catch (err) {
       setNotice({
         tone: "error",
-        text: err instanceof Error ? err.message : "Gagal mencabut key kartu.",
+        text: err instanceof Error ? err.message : "Could not revoke the card key.",
       });
     }
   };
@@ -91,7 +91,7 @@ export function ConnectView() {
             onClick={() => setNotice(null)}
             className="text-xs opacity-80 hover:text-white"
           >
-            Tutup
+            Dismiss
           </button>
         </div>
       )}
