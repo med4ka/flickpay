@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -27,7 +28,9 @@ type VaultView struct {
 	Ledger           []LedgerRow `json:"ledger"`
 }
 
-// LedgerRow is one transaction in the dashboard feed.
+// LedgerRow is one movement in the dashboard feed. Charge and burn rows come from
+// the card ledger; a settled top-up is rendered as a `TOPUP_RUSD` row so money
+// coming in sits next to money going out.
 type LedgerRow struct {
 	ID          string  `json:"id"`
 	CardID      string  `json:"card_id"`
@@ -44,12 +47,15 @@ type LedgerRow struct {
 
 // VaultService reads the vault summary for the dashboard.
 type VaultService struct {
-	cards *repository.Cards
+	cards  *repository.Cards
+	topups *repository.Topups
+	sync   *TopupSync
 }
 
-// NewVaultService returns a vault service over the card store.
-func NewVaultService(cards *repository.Cards) *VaultService {
-	return &VaultService{cards: cards}
+// NewVaultService returns a vault service. topups and sync may be nil in tests
+// that only exercise the card totals.
+func NewVaultService(cards *repository.Cards, topups *repository.Topups, sync *TopupSync) *VaultService {
+	return &VaultService{cards: cards, topups: topups, sync: sync}
 }
 
 // VaultSummary aggregates the vault balance, every card total, and the newest
@@ -58,6 +64,15 @@ func (s *VaultService) VaultSummary(ctx context.Context, ckbAddress string) (*Va
 	ckbAddress = strings.TrimSpace(ckbAddress)
 	if ckbAddress == "" {
 		return nil, newAPIError(http.StatusBadRequest, "INVALID_REQUEST", "ckb_address query param is required")
+	}
+
+	// Settle this wallet's open invoices first: a payment made a moment ago then
+	// shows up in the same response instead of waiting for the background tick.
+	if s.sync != nil {
+		if _, err := s.sync.SyncAddress(ctx, ckbAddress); err != nil {
+			// A node hiccup must not turn a balance read into an error.
+			_ = err
+		}
 	}
 
 	vault, err := s.cards.VaultByCKBAddress(ctx, ckbAddress)
@@ -106,6 +121,34 @@ func (s *VaultService) VaultSummary(ctx context.Context, ckbAddress string) (*Va
 			LatencyMs:   e.LatencyMs,
 			CreatedAt:   e.CreatedAt,
 		})
+	}
+
+	if s.topups != nil {
+		settled, err := s.topups.SettledTopupsByCKBAddress(ctx, ckbAddress, ledgerLimit)
+		if err != nil {
+			return nil, newAPIError(http.StatusInternalServerError, "INTERNAL_ERROR", "could not read top-up ledger")
+		}
+		for _, t := range settled {
+			hash := t.PaymentHash
+			view.Ledger = append(view.Ledger, LedgerRow{
+				CardLabel:   "vault top-up",
+				Direction:   string(repository.DirectionTopupRUSD),
+				Amount:      t.Amount,
+				Asset:       t.Asset,
+				Status:      string(t.Status),
+				PaymentHash: &hash,
+				CreatedAt:   t.CreatedAt.UTC().Format(time.RFC3339),
+				ID:          t.ID.String(),
+			})
+		}
+	}
+
+	// One feed, newest first, capped like the card ledger alone was.
+	sort.SliceStable(view.Ledger, func(i, j int) bool {
+		return view.Ledger[i].CreatedAt > view.Ledger[j].CreatedAt
+	})
+	if len(view.Ledger) > ledgerLimit {
+		view.Ledger = view.Ledger[:ledgerLimit]
 	}
 
 	return view, nil

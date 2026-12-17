@@ -47,17 +47,32 @@ func (s *TopupSync) Run(ctx context.Context, interval time.Duration) {
 	}
 }
 
-// SyncOnce walks the open invoices and returns how many vaults were credited.
+// SyncOnce walks every open invoice and returns how many vaults were credited.
 func (s *TopupSync) SyncOnce(ctx context.Context) (int, error) {
 	open, err := s.topups.OpenTopups(ctx, topupBatch)
 	if err != nil {
 		return 0, err
 	}
+	return s.settleAll(ctx, open), nil
+}
 
+// SyncAddress settles the open invoices of one wallet only. The dashboard calls
+// this before it reads the vault, so a payment made a second ago is already in
+// the balance instead of waiting for the next tick.
+func (s *TopupSync) SyncAddress(ctx context.Context, ckbAddress string) (int, error) {
+	open, err := s.topups.OpenTopupsByCKBAddress(ctx, ckbAddress, topupBatch)
+	if err != nil {
+		return 0, err
+	}
+	return s.settleAll(ctx, open), nil
+}
+
+// settleAll inspects each invoice and applies the status the node reports.
+func (s *TopupSync) settleAll(ctx context.Context, open []repository.Topup) int {
 	credited := 0
 	for _, topup := range open {
 		if ctx.Err() != nil {
-			return credited, nil
+			return credited
 		}
 
 		state, rpcErr, callErr := s.node.GetInvoice(ctx, topup.PaymentHash)
@@ -95,5 +110,5 @@ func (s *TopupSync) SyncOnce(ctx context.Context) (int, error) {
 			}
 		}
 	}
-	return credited, nil
+	return credited
 }

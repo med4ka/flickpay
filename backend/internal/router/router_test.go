@@ -33,7 +33,7 @@ func newTestApp() *fiber.App {
 	router.Register(app, router.Handlers{
 		Health: handler.NewHealth(service.NewHealth(node)),
 		Card:   handler.NewCard(service.NewCardService(cards, pairs)),
-		Vault:  handler.NewVault(service.NewVaultService(cards)),
+		Vault:  handler.NewVault(service.NewVaultService(cards, nil, nil)),
 		Pair:   handler.NewPair(service.NewPairService(pairs, cards)),
 		Topup:  handler.NewTopup(service.NewTopup(node, repository.NewTopups(nil))),
 		Charge: handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{})),

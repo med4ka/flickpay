@@ -76,6 +76,38 @@ func (r *Topups) OpenTopups(ctx context.Context, limit int) ([]Topup, error) {
 	return topups, nil
 }
 
+// OpenTopupsByCKBAddress returns only the open invoices of one wallet, so a
+// dashboard read can settle its own invoice without sweeping every wallet.
+func (r *Topups) OpenTopupsByCKBAddress(ctx context.Context, ckbAddress string, limit int) ([]Topup, error) {
+	var topups []Topup
+	err := r.db.WithContext(ctx).
+		Joins("JOIN users ON users.id = topups.user_id").
+		Where("users.ckb_address = ? AND topups.status = ?", ckbAddress, TopupStatusOpen).
+		Order("topups.created_at ASC").
+		Limit(limit).
+		Find(&topups).Error
+	if err != nil {
+		return nil, fmt.Errorf("list open topups for wallet: %w", err)
+	}
+	return topups, nil
+}
+
+// SettledTopupsByCKBAddress returns the PAID invoices for one wallet, newest
+// first, so the vault ledger can show money coming in next to money going out.
+func (r *Topups) SettledTopupsByCKBAddress(ctx context.Context, ckbAddress string, limit int) ([]Topup, error) {
+	var topups []Topup
+	err := r.db.WithContext(ctx).
+		Joins("JOIN users ON users.id = topups.user_id").
+		Where("users.ckb_address = ? AND topups.status = ?", ckbAddress, TopupStatusPaid).
+		Order("topups.created_at DESC").
+		Limit(limit).
+		Find(&topups).Error
+	if err != nil {
+		return nil, fmt.Errorf("list settled topups: %w", err)
+	}
+	return topups, nil
+}
+
 // Settle credits the vault and marks the invoice PAID in one transaction. The
 // OPEN check happens under a row lock, so two pollers that see the same Paid
 // invoice cannot both credit it.

@@ -48,13 +48,15 @@ func main() {
 	pairs := repository.NewPairs(db)
 
 	// Paid top-up invoices become vault credit. The sweep runs until shutdown so
-	// an invoice paid while the API was down is credited on the next boot.
-	go service.NewTopupSync(node, topups).Run(ctx, cfg.TopupPollInterval)
+	// an invoice paid while the API was down is credited on the next boot; the
+	// vault endpoint also settles its own wallet before reading.
+	topupSync := service.NewTopupSync(node, topups)
+	go topupSync.Run(ctx, cfg.TopupPollInterval)
 
 	handlers := router.Handlers{
 		Health: handler.NewHealth(service.NewHealth(node)),
 		Card:   handler.NewCard(service.NewCardService(cards, pairs)),
-		Vault:  handler.NewVault(service.NewVaultService(cards)),
+		Vault:  handler.NewVault(service.NewVaultService(cards, topups, topupSync)),
 		Pair:   handler.NewPair(service.NewPairService(pairs, cards)),
 		Topup:  handler.NewTopup(service.NewTopup(node, topups)),
 		Charge: handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{
