@@ -193,11 +193,11 @@ powershell -File backend/test_e2e.ps1 -DatabaseUrl "postgres://postgres:postgres
 ```
 
 ```
-FlickPay E2E (B1..B5)
+FlickPay E2E (B1..B6)
   api       http://127.0.0.1:8099
   node      http://127.0.0.1:8300
   invoicer  http://127.0.0.1:8301
-  address   ckt1q_e2e_6f7f65cf556c42a48f6e64b75efbabd9
+  address   ckt1q_e2e_5d1d2ca2e1794be39fd61d297b3ea360
 
 == B1 - health
   PASS  GET /api/health -> 200
@@ -226,6 +226,14 @@ FlickPay E2E (B1..B5)
   PASS  no api_key_hash leaked
   PASS  status ACTIVE
 
+== B6 - dApp pairing
+  PASS  POST /api/connect/pair -> 201
+  PASS  pairing domain parsed from the URI
+  PASS  pairing status CONNECTED
+  PASS  GET /api/connect -> 200
+  PASS  one pairing listed
+  PASS  GET /api/connect without address -> 400
+
 == B5 - RUSD top-up (Plan B)
   PASS  POST /api/topup/rusd -> 201
   PASS  invoice_string is a Fiber address
@@ -233,6 +241,16 @@ FlickPay E2E (B1..B5)
   PASS  top-up invoice amount = 1
   PASS  POST /api/topup/rusd without address -> 400
   PASS  error envelope present
+
+== B5 - top-up settlement credits the vault
+  PASS  peer paid the top-up invoice
+  PASS  vault credited after the invoice was paid
+  PASS  vault balance = 1
+  PASS  GET /api/topups -> 200
+  PASS  top-up stored as PAID
+  PASS  top-up carries a paid_at timestamp
+  PASS  GET /api/topup/status -> 200
+  PASS  status by hash reports PAID
 
 == B5 - BTC Lightning (CCH)
   PASS  POST /api/topup/lightning -> 501 on devnet
@@ -258,6 +276,7 @@ FlickPay E2E (B1..B5)
   PASS  reclaimed_amount = 1
   PASS  burned card remaining = 0
   PASS  burned card status BURNED
+  PASS  burn revoked the dApp pairing
   PASS  second burn -> 400
   PASS  code ALREADY_BURNED
   PASS  burn unknown card -> 404
@@ -271,7 +290,7 @@ FlickPay E2E (B1..B5)
 == cleanup
   PASS  test user removed
 
-RESULT: PASS (49 checks)
+RESULT: PASS (64 checks)
 ```
 
 ## Honesty table

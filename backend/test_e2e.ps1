@@ -6,6 +6,10 @@
 #
 # Assumes the API is already running (`go run ./cmd/api`), PostgreSQL is up, and
 # Fiber nodes are reachable on 8300 (vault) and 8301 (invoicing peer).
+#
+# The top-up check pays the vault node's invoice from the invoicing peer, so the
+# peer needs capacity toward the vault node. With fiber-forge `trio`, run:
+#   fiber-forge channel open trio hume cantor 200
 
 param(
     [string]$ApiBase = "http://127.0.0.1:8099",
@@ -65,7 +69,7 @@ $ckbAddress = "ckt1q_e2e_" + [guid]::NewGuid().ToString("N")
 $apiKey = $null
 $cardID = $null
 
-Write-Host "FlickPay E2E (B1..B5)"
+Write-Host "FlickPay E2E (B1..B6)"
 Write-Host ("  api       " + $ApiBase)
 Write-Host ("  node      " + $NodeBase)
 Write-Host ("  invoicer  " + $InvoicerBase)
@@ -113,6 +117,22 @@ try {
     Check "no api_key_hash leaked" ($r.Body -notmatch "api_key_hash") $r.Body
     Check "status ACTIVE" ($list.cards[0].status -eq "ACTIVE") $r.Body
 
+    Section "B6 - dApp pairing"
+    $body = Write-Body "pair.json" @{ card_id = $cardID; pairing_uri = "https://e2e.example.xyz?cap=2" }
+    $r = Invoke-Curl POST "$ApiBase/api/connect/pair" $body
+    Check "POST /api/connect/pair -> 201" ($r.Status -eq 201) $r.Body
+    $pair = From-Json $r.Body
+    Check "pairing domain parsed from the URI" ($pair.domain -eq "e2e.example.xyz") $r.Body
+    Check "pairing status CONNECTED" ($pair.status -eq "CONNECTED") $r.Body
+
+    $r = Invoke-Curl GET "$ApiBase/api/connect?ckb_address=$ckbAddress"
+    Check "GET /api/connect -> 200" ($r.Status -eq 200) $r.Body
+    $pairs = From-Json $r.Body
+    Check "one pairing listed" (@($pairs.pairs).Count -eq 1) $r.Body
+
+    $r = Invoke-Curl GET "$ApiBase/api/connect"
+    Check "GET /api/connect without address -> 400" ($r.Status -eq 400) $r.Body
+
     Section "B5 - RUSD top-up (Plan B)"
     $body = Write-Body "topup.json" @{ ckb_address = $ckbAddress; amount = 1 }
     $r = Invoke-Curl POST "$ApiBase/api/topup/rusd" $body
@@ -129,6 +149,39 @@ try {
     $r = Invoke-Curl POST "$ApiBase/api/topup/rusd" $body
     Check "POST /api/topup/rusd without address -> 400" ($r.Status -eq 400) $r.Body
     Check "error envelope present" ((From-Json $r.Body).error.code -eq "INVALID_REQUEST") $r.Body
+
+    Section "B5 - top-up settlement credits the vault"
+    $pay = Write-Body "pay.json" @{
+        jsonrpc = "2.0"
+        method  = "send_payment"
+        params  = @(@{ invoice = $topup.invoice_string })
+        id      = 1
+    }
+    $p = Invoke-Curl POST $InvoicerBase $pay
+    $payBody = From-Json $p.Body
+    Check "peer paid the top-up invoice" ($payBody.result.status -eq "Created") $p.Body
+
+    $credited = $false
+    $balance = 0
+    for ($i = 0; $i -lt 30; $i++) {
+        Start-Sleep -Seconds 1
+        $v = Invoke-Curl GET "$ApiBase/api/vault?ckb_address=$ckbAddress"
+        $vaultBody = From-Json $v.Body
+        $balance = $vaultBody.vault_rusd_balance
+        if ($balance -ge 1) { $credited = $true; break }
+    }
+    Check "vault credited after the invoice was paid" $credited ("balance=" + $balance)
+    Check "vault balance = 1" ($balance -eq 1) ("balance=" + $balance)
+
+    $r = Invoke-Curl GET "$ApiBase/api/topups?ckb_address=$ckbAddress"
+    Check "GET /api/topups -> 200" ($r.Status -eq 200) $r.Body
+    $history = From-Json $r.Body
+    Check "top-up stored as PAID" ($history.topups[0].status -eq "PAID") $r.Body
+    Check "top-up carries a paid_at timestamp" ([bool]$history.topups[0].paid_at) $r.Body
+
+    $r = Invoke-Curl GET "$ApiBase/api/topup/status?payment_hash=$($topup.payment_hash)"
+    Check "GET /api/topup/status -> 200" ($r.Status -eq 200) $r.Body
+    Check "status by hash reports PAID" ((From-Json $r.Body).status -eq "PAID") $r.Body
 
     Section "B5 - BTC Lightning (CCH)"
     $body = Write-Body "ln.json" @{ ckb_address = $ckbAddress; amount = 1 }
@@ -184,6 +237,10 @@ try {
     $list = From-Json $r.Body
     Check "burned card remaining = 0" ($list.cards[0].remaining -eq 0) ("remaining=" + $list.cards[0].remaining)
     Check "burned card status BURNED" ($list.cards[0].status -eq "BURNED") $r.Body
+
+    $r = Invoke-Curl GET "$ApiBase/api/connect?ckb_address=$ckbAddress"
+    $afterBurn = From-Json $r.Body
+    Check "burn revoked the dApp pairing" ($afterBurn.pairs[0].status -eq "REVOKED") $r.Body
 
     $r = Invoke-Curl POST "$ApiBase/api/cards/$cardID/burn"
     Check "second burn -> 400" ($r.Status -eq 400) $r.Body
