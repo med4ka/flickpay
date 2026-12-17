@@ -234,3 +234,22 @@
   - `MigrateDB` sekarang mengambil Postgres advisory lock sebelum `AutoMigrate`. Ditemukan di CI: paket test yang jalan paralel (dan dua instance API yang boot bersamaan) balapan bikin tipe tabel dan gagal dengan `duplicate key ... pg_type_typname_nsp_index`.
 - **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (dengan `TEST_DATABASE_URL`), `npm run lint` bersih, `npx tsc --noEmit` bersih, `npm run build` sukses, alur browser Playwright penuh tanpa error konsol.
 - **Skipped**: `get_cch_order` (detail fee/sats CCH), tab CKB Native, signature CCC di `POST /api/cards`, SSE/WebSocket untuk feed, kredit vault otomatis dari pembayaran Lightning (menunggu CCH).
+
+## B10 - Kredit Vault Tanpa Jeda + Top-Up Masuk Ledger (SELESAI)
+- **Status**: Selesai & Teruji (PostgreSQL 17 nyata + devnet Fiber).
+- **File disentuh**:
+  - `backend/internal/repository/topups.go` - `OpenTopupsByCKBAddress`, `SettledTopupsByCKBAddress`.
+  - `backend/internal/service/topupsync.go` - `SyncAddress` (satu wallet saja) dan `settleAll` dipakai bersama `SyncOnce`.
+  - `backend/internal/service/vault.go` - `VaultSummary` memanggil `SyncAddress` sebelum membaca, lalu menggabungkan baris `TOPUP_RUSD` dari tabel `topups` ke `ledger` (urut terbaru, dipotong 50). Constructor jadi `NewVaultService(cards, topups, sync)`.
+  - `backend/cmd/api/main.go`, `internal/router/router_test.go`, `internal/handler/{charge,health,vault}_test.go` - wiring & signature baru.
+  - `backend/internal/service/vault_test.go` (baru) - 3 test: top-up PAID masuk ledger + saldo, sweep saat baca mengkredit invoice OPEN, alamat kosong 400.
+  - `lib/dashboard/{types,ledger}.ts` - tipe event `TOPUP`, mapping `TOPUP_RUSD/TOPUP_LN/TOPUP_CKB`.
+  - `components/dashboard/cards/settlement-feed.tsx` - baris `+X RUSD · Top-up settled` dan label kartu di baris charge.
+  - `components/dashboard/top-up/topup-view.tsx` - invoice hasil create diikat ke alamat pembuatnya (bug: pindah wallet masih menampilkan invoice wallet lama).
+  - `README.md`, `docs/api-spec.md`.
+- **Bug yang diperbaiki**:
+  - Saldo vault baru berubah setelah tick poller berikutnya (bisa sampai 2x interval). Sekarang `GET /api/vault` menyelesaikan invoice wallet itu lebih dulu.
+  - Uang masuk tidak pernah muncul di ledger: tabel `transactions` hanya untuk kartu, jadi kredit top-up tidak tercatat di feed. Sekarang `/api/vault` menggabungkan baris `TOPUP_RUSD` (sumber: tabel `topups`).
+  - Invoice top-up "nyangkut" di layar setelah ganti wallet.
+- **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (dengan `TEST_DATABASE_URL`), `npm run lint`, `npx tsc --noEmit`, `npm run build`, `powershell -File backend/test_e2e.ps1` -> PASS (64 check).
+- **Skipped**: `get_cch_order` (butuh node dengan backend LND; tidak bisa diverifikasi di devnet), tab CKB Native (belum ada endpoint deposit L1), signature CCC di `POST /api/cards`.

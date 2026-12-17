@@ -55,3 +55,8 @@
   - [x] Dashboard: demo data dihapus, wallet persisten, polling 5 detik, riwayat top-up nyata.
   - [x] QR diganti `qrcode.react` (yang lama tidak bisa di-decode).
   - [x] Verifikasi: devnet Fiber nyata (top-up dibayar 8300 -> 8301, vault 0 -> 2; charge 219ms), Playwright penuh, Go/TS/lint/build hijau.
+- [x] **B10: Kredit vault tanpa jeda + top-up masuk ledger feed.**
+  - [x] `GET /api/vault` menyelesaikan invoice wallet itu dulu (`SyncAddress`), lalu menggabungkan baris `TOPUP_RUSD` ke ledger.
+  - [x] Feed menampilkan `+X RUSD · Top-up settled`; label kartu ikut tampil di baris charge.
+  - [x] Bug invoice basi antar wallet diperbaiki (diikat ke alamat pembuat).
+  - [x] Verifikasi: 3 test service baru, seluruh suite Go, lint/tsc/build, E2E 64 check.

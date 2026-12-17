@@ -213,13 +213,17 @@ Response 200:
 ```
 
 - `vault_rusd_balance` is the owner row's balance, credited when a top-up invoice
-  settles (see the top-up section).
+  settles (see the top-up section). `GET /api/vault` settles that wallet's own
+  open invoices before reading, so a payment made a moment earlier is already in
+  the response.
 - The `*_total` fields only count cards that are `ACTIVE` and unexpired, so
   `total_remaining` is spendable headroom, not a card count.
 - `ledger` returns at most 50 rows, newest first, and is always an array
-  (`[]` for a wallet with no activity).
-- `direction` is `CHARGE` or `BURN_RECLAIM`; `status` is `SETTLED`, `BLOCKED`, or
-  `FAILED`. `block_reason` carries the policy message for the two rejected states.
+  (`[]` for a wallet with no activity). It merges two sources: `CHARGE` and
+  `BURN_RECLAIM` rows from the card ledger, and `TOPUP_RUSD` rows for settled
+  top-up invoices (`card_id` empty, `card_label` `vault top-up`, `status` `PAID`).
+- `status` is `SETTLED`, `BLOCKED`, or `FAILED` for charges. `block_reason` carries
+  the policy message for the two rejected states.
 
 Errors: 400 `INVALID_REQUEST` when `ckb_address` is missing, 500 `INTERNAL_ERROR`.
 

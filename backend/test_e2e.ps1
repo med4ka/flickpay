@@ -173,6 +173,11 @@ try {
     Check "vault credited after the invoice was paid" $credited ("balance=" + $balance)
     Check "vault balance = 1" ($balance -eq 1) ("balance=" + $balance)
 
+    $r = Invoke-Curl GET "$ApiBase/api/vault?ckb_address=$ckbAddress"
+    $vaultLedger = From-Json $r.Body
+    Check "vault ledger shows the top-up credit" (@($vaultLedger.ledger | Where-Object { $_.direction -eq "TOPUP_RUSD" }).Count -ge 1) $r.Body
+    Check "top-up is a positive ledger row" (@($vaultLedger.ledger | Where-Object { $_.direction -eq "TOPUP_RUSD" -and $_.amount -eq 1 }).Count -ge 1) $r.Body
+
     $r = Invoke-Curl GET "$ApiBase/api/topups?ckb_address=$ckbAddress"
     Check "GET /api/topups -> 200" ($r.Status -eq 200) $r.Body
     $history = From-Json $r.Body

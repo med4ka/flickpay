@@ -29,7 +29,7 @@ Replaying an invoice the same card already settled returns the original `SETTLED
 
 Card burn runs under the same row lock: status becomes `BURNED`, `api_key_hash` is set to NULL, every `paired_apps` row for the card becomes `REVOKED`, and `spend_cap - spent - reserved` is written as `BURN_RECLAIM`. Reserved funds stay counted because an in-flight TLC can still settle after the burn.
 
-A top-up credits the vault in two steps, because the API cannot know an invoice was paid without asking: `POST /api/topup/rusd` mints the invoice and stores it as `OPEN`, then a background sweep calls `get_invoice` on every open invoice and moves it to `PAID` while crediting `users.vault_rusd_balance` in the same row-locked transaction. A replayed sweep cannot credit twice.
+A top-up credits the vault in two steps, because the API cannot know an invoice was paid without asking: `POST /api/topup/rusd` mints the invoice and stores it as `OPEN`, then `get_invoice` decides the rest. Two triggers ask: `GET /api/vault` settles the calling wallet's open invoices before it reads (so a payment made a second ago is already in the balance), and a background sweep every `TOPUP_POLL_INTERVAL` covers wallets nobody is looking at. The credit and the `PAID` status move in one row-locked transaction, so a replayed sweep cannot credit twice.
 
 ### Layout
 
@@ -114,7 +114,7 @@ Pages:
 
 `/app` redirects to `/dashboard` because the PRD names the dashboard that way.
 
-The dashboard keeps the wallet address in `localStorage`, so a reload does not look like an empty account. With an address set it re-reads vault, cards, top-ups and pairings every 5 seconds; that timer is how a charge made from `cURL` shows up in the ledger feed without pressing anything. There is no WebSocket or SSE channel.
+The dashboard keeps the wallet address in `localStorage`, so a reload does not look like an empty account. With an address set it re-reads vault, cards, top-ups and pairings every 5 seconds; that timer is how a charge made from `cURL` shows up in the ledger feed without pressing anything. The vault read also settles that wallet's own open invoices first, so a top-up appears credited on the next tick instead of on the next background sweep. The ledger feed mixes both directions: `-2.00 RUSD · Settled` for a charge, `+2.00 RUSD · Top-up settled` when the vault is funded.
 
 The invoice QR is rendered by `qrcode.react`. A hand-written encoder lived here first and produced codes no decoder accepted, which is why the dependency exists.
 
@@ -197,7 +197,7 @@ FlickPay E2E (B1..B6)
   api       http://127.0.0.1:8099
   node      http://127.0.0.1:8300
   invoicer  http://127.0.0.1:8301
-  address   ckt1q_e2e_5d1d2ca2e1794be39fd61d297b3ea360
+  address   ckt1q_e2e_9a371cd3a81049c984d70702eca22352
 
 == B1 - health
   PASS  GET /api/health -> 200
@@ -246,6 +246,8 @@ FlickPay E2E (B1..B6)
   PASS  peer paid the top-up invoice
   PASS  vault credited after the invoice was paid
   PASS  vault balance = 1
+  PASS  vault ledger shows the top-up credit
+  PASS  top-up is a positive ledger row
   PASS  GET /api/topups -> 200
   PASS  top-up stored as PAID
   PASS  top-up carries a paid_at timestamp
@@ -290,7 +292,7 @@ FlickPay E2E (B1..B6)
 == cleanup
   PASS  test user removed
 
-RESULT: PASS (64 checks)
+RESULT: PASS (66 checks)
 ```
 
 ## Honesty table
@@ -300,14 +302,14 @@ What the build does, and where the seams are.
 | Claim | What is actually true |
 |---|---|
 | Vault balance is real | Yes: it is `users.vault_rusd_balance`, credited only when the node reports a top-up invoice `Paid`. Verified against a live devnet (invoice paid from another node, vault moved 0 → 2). |
-| Top-up is instant | Not quite. Settlement is discovered by a sweep every `TOPUP_POLL_INTERVAL` (5s by default), so the balance can lag the payment by one interval. |
+| Top-up is instant | On the dashboard it is one tick: `GET /api/vault` settles that wallet's open invoices before it reads, so the balance moves on the next 5-second refresh. A wallet nobody is watching waits for the background sweep instead (`TOPUP_POLL_INTERVAL`, 5s by default). |
 | Vault balance funds the cards | Not yet. Card caps are enforced on the card itself; a top-up raises the vault figure but does not have to precede a charge. |
 | BTC Lightning top-up works | The endpoint calls the real `receive_btc` RPC. The devnet image `nervos/fiber:0.9.0-rc7` ships no CCH module and answers `-32601 Method not found`, so the API returns `501 CCH_NOT_AVAILABLE`. Point it at a node with an LND backend and the 201 path becomes reachable. |
 | Top-up invoices start with `fibt1` | The devnet accepts only `currency: "Fibd"`, so they start with `fibd1`. `Fibt`, `Fibb`, and `RUSD` are rejected with `Currency must be Fibd with the chain network`. |
 | A Lightning top-up can be tracked to completion | Only through the Fiber side: `GET /api/topup/status` reports the Fiber invoice that CCH pays into. There is no `get_cch_order` call, so fee and sats detail are not exposed. |
 | dApp pairing is a WebLN session | It is not. A pairing stores the domain and the card it may charge through; nothing is negotiated with the dApp and no session token is issued. The card token remains the only credential that moves money. |
 | Burning a card kills its pairings | Yes: `paired_apps` rows for the card become `REVOKED` inside the burn flow. |
-| The settlement feed is a live stream | It is not a WebSocket/SSE push. The dashboard re-reads `GET /api/vault` every 5 seconds, so the feed is real data with up to one interval of delay. |
+| The settlement feed is a live stream | It is not a WebSocket/SSE push. The dashboard re-reads `GET /api/vault` every 5 seconds, and that response merges charge, burn and settled top-up rows, so the feed is real data with up to one interval of delay. |
 | The QR is scannable | Yes, verified by decoding the rendered code back to the invoice string. The QR comes from `qrcode.react`; the hand-rolled encoder this repo started with produced codes no decoder accepted. |
 | CKB Native top-up works | The tab is present and disabled with a "Coming Soon" badge. No backend endpoint accepts an L1 CKB deposit. |
 | Card creation requires a wallet signature | It does not. The dashboard asks for a CKB address string; the PRD's CCC wallet signature on `POST /api/cards` is not enforced. |
