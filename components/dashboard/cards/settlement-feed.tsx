@@ -4,6 +4,7 @@ import {
   CheckCircleIcon,
   FlameOutlineIcon,
   ShieldAlertIcon,
+  VaultIcon,
 } from "@/components/dashboard/dashboard-icons";
 import type { SettlementLogEntry } from "@/lib/dashboard/types";
 
@@ -47,6 +48,9 @@ export function SettlementFeed({ entries }: SettlementFeedProps) {
               {entry.type === "PENDING" && (
                 <CheckCircleIcon className="mt-0.5 h-5 w-5 shrink-0 text-[#F6C958]" />
               )}
+              {entry.type === "TOPUP" && (
+                <VaultIcon className="mt-0.5 h-5 w-5 shrink-0 text-[#22C55E]" />
+              )}
 
               <div className="min-w-0 flex-1">
                 {entry.type === "SETTLED" && (
@@ -61,6 +65,11 @@ export function SettlementFeed({ entries }: SettlementFeedProps) {
                     {entry.tx_hash && (
                       <p className="mt-0.5 truncate font-mono text-[12px] text-[#9BA5B9]">
                         {entry.tx_hash}
+                      </p>
+                    )}
+                    {entry.note && (
+                      <p className="mt-0.5 truncate text-[12px] text-[#7E89A0]">
+                        {entry.note}
                       </p>
                     )}
                   </>
@@ -105,6 +114,20 @@ export function SettlementFeed({ entries }: SettlementFeedProps) {
                   <p className="text-[13.5px] font-medium text-[#F6C958] tabular-nums">
                     -{entry.amount_rusd.toFixed(2)} RUSD · PENDING
                   </p>
+                )}
+
+                {entry.type === "TOPUP" && (
+                  <>
+                    <p className="text-[13.5px] font-medium text-emerald-300 tabular-nums">
+                      +{entry.amount_rusd.toFixed(2)} RUSD{" "}
+                      <span className="text-white/40">·</span> Top-up settled
+                    </p>
+                    {entry.tx_hash && (
+                      <p className="mt-0.5 truncate font-mono text-[12px] text-[#9BA5B9]">
+                        {entry.tx_hash}
+                      </p>
+                    )}
+                  </>
                 )}
               </div>
             </li>

@@ -114,7 +114,13 @@ export interface ChargeResponse {
   latency_ms: number;
 }
 
-export type SettlementEventType = "SETTLED" | "BLOCKED" | "FAILED" | "BURNED" | "PENDING";
+export type SettlementEventType =
+  | "SETTLED"
+  | "BLOCKED"
+  | "FAILED"
+  | "BURNED"
+  | "PENDING"
+  | "TOPUP";
 
 export interface SettlementLogEntry {
   id: string;

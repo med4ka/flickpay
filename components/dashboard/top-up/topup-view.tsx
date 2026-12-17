@@ -56,7 +56,9 @@ export function TopUpView() {
   const [amountInput, setAmountInput] = useState("50.00");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-  const [created, setCreated] = useState<TopupView | null>(null);
+  // Tied to the wallet it was minted for: switching wallets must not leave the
+  // previous account's invoice on screen.
+  const [created, setCreated] = useState<{ topup: TopupView; address: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
   const parsedAmount = Number(amountInput);
@@ -66,13 +68,15 @@ export function TopUpView() {
   // stepper would keep showing OPEN after the poller moved the row to PAID.
   const railTopup = useMemo(() => {
     if (activeTab === "ckb") return null;
-    if (created) {
-      const fresh = topups.find((t) => t.topup_id === created.topup_id);
+    const justCreated =
+      created && created.address === ckbAddress.trim() ? created.topup : null;
+    if (justCreated) {
+      const fresh = topups.find((t) => t.topup_id === justCreated.topup_id);
       if (fresh) return fresh;
-      if (created.source === activeTab) return created;
+      if (justCreated.source === activeTab) return justCreated;
     }
     return topups.find((t) => t.source === activeTab) ?? null;
-  }, [activeTab, created, topups]);
+  }, [activeTab, ckbAddress, created, topups]);
 
   const handleTabChange = (tab: TopUpMethod) => {
     setActiveTab(tab);
@@ -112,16 +116,19 @@ export function TopUpView() {
           : await createLightningTopupApi(apiBaseUrl, ckbAddress, parsedAmount);
 
       setCreated({
-        topup_id: res.topup_id,
-        amount: res.amount,
-        asset: res.asset,
-        currency: res.currency,
-        source: res.source,
-        invoice_string: res.invoice_string,
-        payment_hash: res.payment_hash,
-        status: "OPEN",
-        paid_at: null,
-        created_at: res.created_at,
+        address: ckbAddress.trim(),
+        topup: {
+          topup_id: res.topup_id,
+          amount: res.amount,
+          asset: res.asset,
+          currency: res.currency,
+          source: res.source,
+          invoice_string: res.invoice_string,
+          payment_hash: res.payment_hash,
+          status: "OPEN",
+          paid_at: null,
+          created_at: res.created_at,
+        },
       });
       setInfoMsg(
         "Invoice dibuat node. Saldo vault bertambah otomatis setelah invoice dibayar dan statusnya menjadi PAID."
