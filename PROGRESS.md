@@ -231,5 +231,6 @@
   - Pairing hanya menyimpan domain; tidak ada sesi WebLN yang dinegosiasikan (ditulis di UI dan README).
   - Demo Mode dihapus total, bukan disembunyikan: tidak ada lagi angka contoh di kode.
   - QR kustom (320 baris) dihapus dan diganti `qrcode.react` karena hasilnya tidak bisa di-decode decoder mana pun.
+  - `MigrateDB` sekarang mengambil Postgres advisory lock sebelum `AutoMigrate`. Ditemukan di CI: paket test yang jalan paralel (dan dua instance API yang boot bersamaan) balapan bikin tipe tabel dan gagal dengan `duplicate key ... pg_type_typname_nsp_index`.
 - **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (dengan `TEST_DATABASE_URL`), `npm run lint` bersih, `npx tsc --noEmit` bersih, `npm run build` sukses, alur browser Playwright penuh tanpa error konsol.
 - **Skipped**: `get_cch_order` (detail fee/sats CCH), tab CKB Native, signature CCC di `POST /api/cards`, SSE/WebSocket untuk feed, kredit vault otomatis dari pembayaran Lightning (menunggu CCH).
