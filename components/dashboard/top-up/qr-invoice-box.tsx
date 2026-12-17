@@ -1,33 +1,26 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
+import { QRCodeSVG } from "qrcode.react";
 import { CopyIcon } from "@/components/dashboard/dashboard-icons";
-import { buildQrSvgPaths } from "@/lib/dashboard/qr-svg";
 
 interface QrInvoiceBoxProps {
   title: string;
   invoiceString: string | null;
-  isDemoPreview?: boolean;
   unavailableText?: string;
 }
 
 function truncateInvoice(inv: string): string {
   if (inv.length <= 18) return inv;
-  return `${inv.slice(0, 11)}...`;
+  return `${inv.slice(0, 11)}...${inv.slice(-6)}`;
 }
 
 export function QrInvoiceBox({
   title,
   invoiceString,
-  isDemoPreview = false,
   unavailableText,
 }: QrInvoiceBoxProps) {
   const [copied, setCopied] = useState(false);
-
-  const qrData = useMemo(() => {
-    if (!invoiceString) return null;
-    return buildQrSvgPaths(invoiceString);
-  }, [invoiceString]);
 
   const handleCopy = async () => {
     if (!invoiceString) return;
@@ -53,19 +46,18 @@ export function QrInvoiceBox({
 
   return (
     <div className="flex flex-col items-start gap-4 sm:flex-row sm:items-center sm:gap-5">
-      {/* Crisp white QR code frame matching reference */}
-      <div className="flex h-[132px] w-[132px] shrink-0 items-center justify-center rounded-xl bg-white p-2.5 shadow-[0_10px_28px_rgba(0,0,0,0.45)]">
-        {qrData ? (
-          <svg
-            viewBox={`0 0 ${qrData.size} ${qrData.size}`}
-            role="img"
-            aria-label={`QR Code for ${title}`}
-            className="h-full w-full"
-            shapeRendering="crispEdges"
-          >
-            <rect width={qrData.size} height={qrData.size} fill="#FFFFFF" />
-            <path d={qrData.pathData} fill="#0B0D12" />
-          </svg>
+      {/* Crisp white frame: an invoice QR has to stay scannable on dark UI. */}
+      <div className="flex h-[184px] w-[184px] shrink-0 items-center justify-center rounded-xl bg-white p-3 shadow-[0_10px_28px_rgba(0,0,0,0.45)]">
+        {invoiceString ? (
+          <QRCodeSVG
+            value={invoiceString}
+            size={160}
+            level="L"
+            marginSize={0}
+            bgColor="#FFFFFF"
+            fgColor="#0B0D12"
+            title={`QR for ${title}`}
+          />
         ) : (
           <div className="text-center text-[11px] font-medium text-slate-500">
             Generate invoice untuk QR
@@ -77,11 +69,6 @@ export function QrInvoiceBox({
       <div className="min-w-0 space-y-2">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-[16px] font-semibold text-white">{title}</h3>
-          {isDemoPreview && (
-            <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F6C958]">
-              Demo Preview
-            </span>
-          )}
         </div>
 
         {invoiceString ? (

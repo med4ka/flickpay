@@ -23,15 +23,11 @@ export interface BackendCard {
   created_at: string;
 }
 
-/** UI-enriched card model supporting both real API cards and labeled demo metadata */
+/** UI-enriched card model: the API row plus what the card art needs. */
 export interface DashboardCard extends BackendCard {
   last_four: string;
   variant: CardThemeVariant;
   connection_label: string;
-  reclaimed_amount?: number;
-  is_demo?: boolean;
-  /** Optional relative TTL used for demo cards so prerendering never calls Date.now() */
-  demo_expires_in_minutes?: number;
 }
 
 export interface CreateCardRequest {
@@ -75,12 +71,41 @@ export interface NodeHealthResponse {
 }
 
 export interface TopUpRusdResponse {
-  invoice_string: string;
-}
-
-export interface TopUpLightningResponse {
+  topup_id: string;
   invoice_string: string;
   payment_hash: string;
+  amount: number;
+  asset: string;
+  currency: string;
+  source: string;
+  status: string;
+  created_at: string;
+}
+
+export type TopupStatus = "OPEN" | "PAID" | "EXPIRED" | "CANCELLED";
+
+/** Matches GET /api/topups?ckb_address=... response item. */
+export interface TopupView {
+  topup_id: string;
+  amount: number;
+  asset: string;
+  currency: string;
+  source: string;
+  invoice_string: string;
+  payment_hash: string;
+  status: TopupStatus;
+  paid_at: string | null;
+  created_at: string;
+}
+
+export interface PairView {
+  pairing_id: string;
+  card_id: string;
+  card_label: string;
+  domain: string;
+  remaining_rusd: number;
+  status: "CONNECTED" | "REVOKED";
+  created_at: string;
 }
 
 export interface ChargeResponse {
@@ -101,16 +126,6 @@ export interface SettlementLogEntry {
   note?: string;
   http_status?: number;
   created_at: string;
-  is_demo?: boolean;
-}
-
-export interface ConnectedAppItem {
-  id: string;
-  domain: string;
-  linked_label: string;
-  remaining_rusd: number;
-  status: "ACTIVE" | "REVOKED";
-  is_demo?: boolean;
 }
 
 /** One row of the ledger as GET /api/vault returns it. */

@@ -7,6 +7,7 @@ import {
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
 import {
@@ -15,45 +16,79 @@ import {
   fetchCards,
   fetchHealth,
   fetchNodeHealth,
+  fetchPairs,
+  fetchTopups,
   fetchVault,
+  pairAppApi,
+  revokePairApi,
   FlickPayApiError,
 } from "@/lib/dashboard/api-client";
-import {
-  DEMO_CARDS,
-  DEMO_CONNECTED_APPS,
-  DEMO_SETTLEMENT_FEED,
-} from "@/lib/dashboard/demo-data";
 import { ledgerToEntry } from "@/lib/dashboard/ledger";
 import type {
   BackendCard,
   CardThemeVariant,
-  ConnectedAppItem,
   CreateCardRequest,
   DashboardCard,
   NodeHealthResponse,
+  PairView,
   SettlementLogEntry,
+  TopupView,
   VaultResponse,
 } from "@/lib/dashboard/types";
 
-export const DEFAULT_DEMO_CKB_ADDRESS =
-  "ckb1qzda0cr08m85hc8jlnfp3zer7xulejywt49kt2rr0vthywaa50xwsqt4352809f2a";
-
 // Empty means "same origin": the browser calls /api/* and the Next.js rewrite
 // forwards it to the Go API, so no CORS preflight is involved.
-export const DEFAULT_API_BASE_URL =
-  process.env.NEXT_PUBLIC_FLICKPAY_API_URL || "";
+export const API_BASE_URL = process.env.NEXT_PUBLIC_FLICKPAY_API_URL || "";
 
 // What the Connect panel shows as the endpoint an external agent should call.
-// With the rewrite in place the API is reachable at the same origin, but the
-// default value keeps the local dev URL visible before the first request.
 export const PUBLIC_API_BASE_URL =
   process.env.NEXT_PUBLIC_FLICKPAY_API_URL || "http://127.0.0.1:8099";
 
-export const DEMO_VAULT_BALANCE = 420.0;
+// The API has no push channel, so the dashboard re-reads the ledger on a timer.
+// Five seconds keeps a charge made from cURL visible without hammering the node.
+const REFRESH_INTERVAL_MS = 5000;
 
 export type BackendConnectionState = "checking" | "online" | "offline";
 
 const CARD_VARIANTS: CardThemeVariant[] = ["blue", "copper", "silver"];
+
+// The wallet address survives a reload: it is the only thing the dashboard has
+// to remember, and losing it made every page refresh look like an empty account.
+const WALLET_KEY = "flickpay.wallet";
+const walletListeners = new Set<() => void>();
+
+function notifyWallet() {
+  for (const listener of walletListeners) listener();
+}
+
+function subscribeWallet(onChange: () => void) {
+  walletListeners.add(onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    walletListeners.delete(onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+function readWallet(): string {
+  try {
+    return window.localStorage.getItem(WALLET_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeWallet(value: string) {
+  try {
+    if (value) {
+      window.localStorage.setItem(WALLET_KEY, value);
+    } else {
+      window.localStorage.removeItem(WALLET_KEY);
+    }
+  } catch {
+    // Private mode: keep the value in memory only.
+  }
+}
 
 function mapBackendCard(
   card: BackendCard,
@@ -75,29 +110,22 @@ function mapBackendCard(
       card.status === "BURNED"
         ? "Revoked & Reclaimed"
         : `Card ID: ${card.card_id.slice(0, 8)}...`,
-    reclaimed_amount:
-      card.status === "BURNED"
-        ? Math.max(0, card.spend_cap - card.spent_amount - card.reserved_amount)
-        : undefined,
-    is_demo: false,
   };
 }
 
 export interface DashboardContextValue {
   ckbAddress: string;
   setCkbAddress: (address: string) => void;
-  /** Vault balance in RUSD: the API value when live, the demo value in Demo Mode. */
+  /** Vault balance in RUSD, read from the API (credited by settled top-ups). */
   vaultBalance: number;
   vault: VaultResponse | null;
   refreshVault: () => Promise<void>;
-  isDemoMode: boolean;
-  setIsDemoMode: (value: boolean) => void;
+  /** Reloads vault, cards, top-ups and pairings in one pass. */
+  refreshAll: () => Promise<void>;
   apiBaseUrl: string;
   publicApiBaseUrl: string;
   backendStatus: BackendConnectionState;
-  setBackendStatus: (status: BackendConnectionState) => void;
   nodeLatencyMs: number | null;
-  setNodeLatencyMs: (ms: number | null) => void;
   nodeHealth: NodeHealthResponse | null;
   nodeHealthError: string | null;
   refreshNodeHealth: () => Promise<void>;
@@ -108,12 +136,17 @@ export interface DashboardContextValue {
   createCard: (
     payload: CreateCardRequest,
     variant: CardThemeVariant
-  ) => Promise<{ card_id: string; api_key: string; is_demo?: boolean }>;
+  ) => Promise<{ card_id: string; api_key: string }>;
   burnCard: (cardId: string) => Promise<{ reclaimed_amount: number }>;
   settlementLogs: SettlementLogEntry[];
-  connectedApps: ConnectedAppItem[];
-  connectDemoApp: (domain: string) => void;
-  revokeDemoApp: (appId: string) => void;
+  topups: TopupView[];
+  topupError: string | null;
+  refreshTopups: () => Promise<void>;
+  pairs: PairView[];
+  pairsError: string | null;
+  refreshPairs: () => Promise<void>;
+  pairApp: (cardId: string, pairingUri: string) => Promise<PairView>;
+  revokePair: (pairingId: string) => Promise<PairView>;
   sessionApiKeys: Record<string, string>;
   registerSessionApiKey: (cardId: string, apiKey: string) => void;
   removeSessionApiKey: (cardId: string) => void;
@@ -123,16 +156,21 @@ const DashboardContext = createContext<DashboardContextValue | null>(null);
 
 export function truncateAddress(address: string): string {
   const trimmed = address.trim();
-  if (trimmed.length <= 14) return trimmed || "No wallet";
+  if (!trimmed) return "No wallet";
+  if (trimmed.length <= 14) return trimmed;
   return `${trimmed.slice(0, 5)}...${trimmed.slice(-4)}`;
 }
 
 export function DashboardProvider({ children }: { children: ReactNode }) {
-  const [ckbAddress, setCkbAddressState] = useState<string>(
-    DEFAULT_DEMO_CKB_ADDRESS
+  // No placeholder wallet: every number on the page belongs to an address the
+  // user actually typed, so the empty state is the honest default. The value is
+  // read through useSyncExternalStore so the server renders the empty state and
+  // the client picks up the stored address without a hydration mismatch.
+  const ckbAddress = useSyncExternalStore(
+    subscribeWallet,
+    readWallet,
+    () => ""
   );
-  // Demo Mode is opt-in: the live API is the default view.
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(false);
   const [backendStatus, setBackendStatus] =
     useState<BackendConnectionState>("checking");
   const [nodeLatencyMs, setNodeLatencyMs] = useState<number | null>(null);
@@ -140,7 +178,6 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [nodeHealthError, setNodeHealthError] = useState<string | null>(null);
 
   const [liveCards, setLiveCards] = useState<DashboardCard[]>([]);
-  const [demoCards, setDemoCards] = useState<DashboardCard[]>(DEMO_CARDS);
   const [cardThemeMap, setCardThemeMap] = useState<
     Record<string, CardThemeVariant>
   >({});
@@ -148,17 +185,29 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
   const [cardsError, setCardsError] = useState<string | null>(null);
 
   const [vault, setVault] = useState<VaultResponse | null>(null);
-  const [demoApps, setDemoApps] =
-    useState<ConnectedAppItem[]>(DEMO_CONNECTED_APPS);
+  const [topups, setTopups] = useState<TopupView[]>([]);
+  const [topupError, setTopupError] = useState<string | null>(null);
+  const [pairs, setPairs] = useState<PairView[]>([]);
+  const [pairsError, setPairsError] = useState<string | null>(null);
   const [sessionApiKeys, setSessionApiKeys] = useState<Record<string, string>>(
     {}
   );
 
-  const apiBaseUrl = DEFAULT_API_BASE_URL;
+  const apiBaseUrl = API_BASE_URL;
   const publicApiBaseUrl = PUBLIC_API_BASE_URL;
 
   const setCkbAddress = useCallback((address: string) => {
-    setCkbAddressState(address.trim());
+    const next = address.trim();
+    writeWallet(next);
+    notifyWallet();
+    // Clearing here (an event, not an effect) keeps a previous wallet's rows
+    // from lingering under an empty address.
+    if (!next) {
+      setLiveCards([]);
+      setVault(null);
+      setTopups([]);
+      setPairs([]);
+    }
   }, []);
 
   const registerSessionApiKey = useCallback((cardId: string, apiKey: string) => {
@@ -174,10 +223,105 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     });
   }, []);
 
+  const loadCards = useCallback(
+    async (address: string): Promise<DashboardCard[]> => {
+      const rows = await fetchCards(apiBaseUrl, address);
+      return rows.map((card, idx) =>
+        mapBackendCard(card, idx, cardThemeMap[card.card_id])
+      );
+    },
+    [apiBaseUrl, cardThemeMap]
+  );
+
+  const refreshCards = useCallback(async () => {
+    if (!ckbAddress) {
+      setLiveCards([]);
+      return;
+    }
+    setCardsLoading(true);
+    setCardsError(null);
+    try {
+      setLiveCards(await loadCards(ckbAddress));
+      setBackendStatus("online");
+    } catch (err) {
+      if (err instanceof FlickPayApiError && err.isNetworkError) {
+        setBackendStatus("offline");
+        setCardsError(null);
+      } else {
+        setCardsError(
+          err instanceof Error ? err.message : "Gagal memuat daftar kartu."
+        );
+      }
+    } finally {
+      setCardsLoading(false);
+    }
+  }, [ckbAddress, loadCards]);
+
+  const refreshVault = useCallback(async () => {
+    if (!ckbAddress) {
+      setVault(null);
+      return;
+    }
+    try {
+      setVault(await fetchVault(apiBaseUrl, ckbAddress));
+      setBackendStatus("online");
+    } catch (err) {
+      if (err instanceof FlickPayApiError && err.isNetworkError) {
+        setBackendStatus("offline");
+      }
+      setVault(null);
+    }
+  }, [apiBaseUrl, ckbAddress]);
+
+  const refreshTopups = useCallback(async () => {
+    if (!ckbAddress) {
+      setTopups([]);
+      return;
+    }
+    try {
+      setTopups(await fetchTopups(apiBaseUrl, ckbAddress));
+      setTopupError(null);
+    } catch (err) {
+      if (err instanceof FlickPayApiError && err.isNetworkError) {
+        setBackendStatus("offline");
+      }
+      setTopupError(
+        err instanceof Error ? err.message : "Gagal memuat daftar top-up."
+      );
+    }
+  }, [apiBaseUrl, ckbAddress]);
+
+  const refreshPairs = useCallback(async () => {
+    if (!ckbAddress) {
+      setPairs([]);
+      return;
+    }
+    try {
+      setPairs(await fetchPairs(apiBaseUrl, ckbAddress));
+      setPairsError(null);
+    } catch (err) {
+      if (err instanceof FlickPayApiError && err.isNetworkError) {
+        setBackendStatus("offline");
+      }
+      setPairsError(
+        err instanceof Error ? err.message : "Gagal memuat daftar koneksi."
+      );
+    }
+  }, [apiBaseUrl, ckbAddress]);
+
+  const refreshAll = useCallback(async () => {
+    if (!ckbAddress) return;
+    await Promise.all([
+      refreshVault(),
+      refreshCards(),
+      refreshTopups(),
+      refreshPairs(),
+    ]);
+  }, [ckbAddress, refreshCards, refreshPairs, refreshTopups, refreshVault]);
+
   const loadNodeHealth = useCallback(async () => {
     try {
-      const health = await fetchNodeHealth(apiBaseUrl);
-      return { ok: true as const, health };
+      return { ok: true as const, health: await fetchNodeHealth(apiBaseUrl) };
     } catch (err) {
       if (err instanceof FlickPayApiError && !err.isNetworkError) {
         return {
@@ -219,52 +363,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     }
   }, [loadNodeHealth]);
 
-  const refreshVault = useCallback(async () => {
-    const addr = ckbAddress.trim();
-    if (!addr) {
-      setVault(null);
-      return;
-    }
-    try {
-      setVault(await fetchVault(apiBaseUrl, addr));
-      setBackendStatus("online");
-    } catch (err) {
-      if (err instanceof FlickPayApiError && err.isNetworkError) {
-        setBackendStatus("offline");
-      }
-      setVault(null);
-    }
-  }, [apiBaseUrl, ckbAddress]);
-
-  const refreshCards = useCallback(async () => {
-    if (!ckbAddress.trim()) {
-      setLiveCards([]);
-      return;
-    }
-    setCardsLoading(true);
-    setCardsError(null);
-    try {
-      const rows = await fetchCards(apiBaseUrl, ckbAddress);
-      setLiveCards(
-        rows.map((card, idx) =>
-          mapBackendCard(card, idx, cardThemeMap[card.card_id])
-        )
-      );
-      setBackendStatus("online");
-    } catch (err) {
-      if (err instanceof FlickPayApiError && err.isNetworkError) {
-        setBackendStatus("offline");
-        setCardsError(null);
-      } else {
-        setCardsError(
-          err instanceof Error ? err.message : "Gagal memuat daftar kartu."
-        );
-      }
-    } finally {
-      setCardsLoading(false);
-    }
-  }, [apiBaseUrl, ckbAddress, cardThemeMap]);
-
+  // Node health on mount: it decides whether the API box is reachable at all.
   useEffect(() => {
     let cancelled = false;
     loadNodeHealth().then((res) => {
@@ -290,183 +389,75 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
     };
   }, [loadNodeHealth]);
 
+  // Poll only while an address is set; the timer is what makes the settlement
+  // feed pick up a charge that came from cURL instead of this browser.
   useEffect(() => {
+    if (!ckbAddress) return;
+
     let cancelled = false;
-    const addr = ckbAddress.trim();
-    if (!addr) return;
+    const tick = async () => {
+      if (cancelled) return;
+      await refreshAll();
+    };
 
-    fetchCards(apiBaseUrl, addr)
-      .then((rows) => {
-        if (cancelled) return;
-        setLiveCards(
-          rows.map((card, idx) =>
-            mapBackendCard(card, idx, cardThemeMap[card.card_id])
-          )
-        );
-        setBackendStatus("online");
-        setCardsError(null);
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        if (err instanceof FlickPayApiError && err.isNetworkError) {
-          setBackendStatus("offline");
-          setCardsError(null);
-        } else {
-          setCardsError(
-            err instanceof Error ? err.message : "Gagal memuat daftar kartu."
-          );
-        }
-      });
-
-    fetchVault(apiBaseUrl, addr)
-      .then((res) => {
-        if (cancelled) return;
-        setVault(res);
-      })
-      .catch(() => {
-        if (cancelled) return;
-        setVault(null);
-      });
-
+    void tick();
+    const timer = setInterval(tick, REFRESH_INTERVAL_MS);
     return () => {
       cancelled = true;
+      clearInterval(timer);
     };
-  }, [apiBaseUrl, ckbAddress, cardThemeMap]);
+  }, [ckbAddress, refreshAll]);
 
   const createCard = useCallback(
     async (payload: CreateCardRequest, variant: CardThemeVariant) => {
-      if (backendStatus === "online" && !isDemoMode) {
-        const res = await createCardApi(apiBaseUrl, payload);
-        setCardThemeMap((prev) => ({ ...prev, [res.card_id]: variant }));
-        registerSessionApiKey(res.card_id, res.api_key);
-        if (payload.ckb_address !== ckbAddress) {
-          setCkbAddressState(payload.ckb_address);
-        }
-        await refreshCards();
-        await refreshVault();
-        return { card_id: res.card_id, api_key: res.api_key, is_demo: false };
+      const res = await createCardApi(apiBaseUrl, payload);
+      setCardThemeMap((prev) => ({ ...prev, [res.card_id]: variant }));
+      registerSessionApiKey(res.card_id, res.api_key);
+      if (payload.ckb_address !== ckbAddress) {
+        setCkbAddress(payload.ckb_address);
       }
-
-      const randomSuffix = Math.floor(1000 + Math.random() * 9000).toString();
-      const newId = `demo-card-${Date.now()}`;
-      const demoKey = `flk_demo_${Math.random().toString(16).slice(2, 14)}${randomSuffix}`;
-
-      const newDemoCard: DashboardCard = {
-        card_id: newId,
-        label: payload.label || "card",
-        asset: "RUSD",
-        status: "ACTIVE",
-        spend_cap: payload.spend_cap,
-        spent_amount: 0,
-        reserved_amount: 0,
-        remaining: payload.spend_cap,
-        expires_at: new Date(
-          Date.now() + payload.expires_in_hours * 3600 * 1000
-        ).toISOString(),
-        created_at: new Date().toISOString(),
-        last_four: randomSuffix,
-        variant,
-        connection_label: "Demo Session Card",
-        is_demo: true,
-      };
-
-      registerSessionApiKey(newId, demoKey);
-      setDemoCards((prev) => [newDemoCard, ...prev]);
-      return { card_id: newId, api_key: demoKey, is_demo: true };
+      await refreshAll();
+      return { card_id: res.card_id, api_key: res.api_key };
     },
-    [
-      apiBaseUrl,
-      backendStatus,
-      ckbAddress,
-      isDemoMode,
-      refreshCards,
-      refreshVault,
-      registerSessionApiKey,
-    ]
+    [apiBaseUrl, ckbAddress, refreshAll, registerSessionApiKey, setCkbAddress]
   );
 
   const burnCard = useCallback(
     async (cardId: string) => {
-      const targetDemo = demoCards.find((c) => c.card_id === cardId);
-      if (targetDemo?.is_demo || (isDemoMode && backendStatus !== "online")) {
-        const reclaimed = targetDemo
-          ? Math.max(
-              0,
-              targetDemo.spend_cap -
-                targetDemo.spent_amount -
-                targetDemo.reserved_amount
-            )
-          : 0;
-        setDemoCards((prev) =>
-          prev.map((c) =>
-            c.card_id === cardId
-              ? {
-                  ...c,
-                  status: "BURNED",
-                  remaining: 0,
-                  reclaimed_amount: reclaimed,
-                }
-              : c
-          )
-        );
-        removeSessionApiKey(cardId);
-        return { reclaimed_amount: reclaimed };
-      }
-
       const res = await burnCardApi(apiBaseUrl, cardId);
       removeSessionApiKey(cardId);
-      await refreshCards();
-      await refreshVault();
+      await refreshAll();
       return { reclaimed_amount: res.reclaimed_amount };
     },
-    [
-      apiBaseUrl,
-      backendStatus,
-      demoCards,
-      isDemoMode,
-      refreshCards,
-      refreshVault,
-      removeSessionApiKey,
-    ]
+    [apiBaseUrl, refreshAll, removeSessionApiKey]
   );
 
-  const connectDemoApp = useCallback((domain: string) => {
-    const newApp: ConnectedAppItem = {
-      id: `demo-app-${Date.now()}`,
-      domain,
-      linked_label: "Simulated WebLN Session",
-      remaining_rusd: 4.0,
-      status: "ACTIVE",
-      is_demo: true,
-    };
-    setDemoApps((prev) => [newApp, ...prev]);
-  }, []);
+  const pairApp = useCallback(
+    async (cardId: string, pairingUri: string) => {
+      const pair = await pairAppApi(apiBaseUrl, cardId, pairingUri);
+      await refreshPairs();
+      return pair;
+    },
+    [apiBaseUrl, refreshPairs]
+  );
 
-  const revokeDemoApp = useCallback((appId: string) => {
-    setDemoApps((prev) => prev.filter((a) => a.id !== appId));
-  }, []);
+  const revokePair = useCallback(
+    async (pairingId: string) => {
+      const pair = await revokePairApi(apiBaseUrl, pairingId);
+      await refreshPairs();
+      return pair;
+    },
+    [apiBaseUrl, refreshPairs]
+  );
 
-  const cards = useMemo(() => {
-    if (isDemoMode) return demoCards;
-    return liveCards;
-  }, [demoCards, isDemoMode, liveCards]);
-
-  // The live feed is the ledger the API returns; the demo feed is sample data.
   const settlementLogs = useMemo(() => {
-    if (isDemoMode) return DEMO_SETTLEMENT_FEED;
     if (!vault) return [];
     return vault.ledger
       .map(ledgerToEntry)
       .filter((entry): entry is SettlementLogEntry => entry !== null);
-  }, [isDemoMode, vault]);
+  }, [vault]);
 
-  const vaultBalance = isDemoMode
-    ? DEMO_VAULT_BALANCE
-    : (vault?.vault_rusd_balance ?? 0);
-
-  const connectedApps = useMemo(() => {
-    return demoApps;
-  }, [demoApps]);
+  const vaultBalance = vault?.vault_rusd_balance ?? 0;
 
   const value = useMemo<DashboardContextValue>(
     () => ({
@@ -475,27 +466,29 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       vaultBalance,
       vault,
       refreshVault,
-      isDemoMode,
-      setIsDemoMode,
+      refreshAll,
       apiBaseUrl,
       publicApiBaseUrl,
       backendStatus,
-      setBackendStatus,
       nodeLatencyMs,
-      setNodeLatencyMs,
       nodeHealth,
       nodeHealthError,
       refreshNodeHealth,
-      cards,
+      cards: liveCards,
       cardsLoading,
       cardsError,
       refreshCards,
       createCard,
       burnCard,
       settlementLogs,
-      connectedApps,
-      connectDemoApp,
-      revokeDemoApp,
+      topups,
+      topupError,
+      refreshTopups,
+      pairs,
+      pairsError,
+      refreshPairs,
+      pairApp,
+      revokePair,
       sessionApiKeys,
       registerSessionApiKey,
       removeSessionApiKey,
@@ -506,7 +499,7 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       vaultBalance,
       vault,
       refreshVault,
-      isDemoMode,
+      refreshAll,
       apiBaseUrl,
       publicApiBaseUrl,
       backendStatus,
@@ -514,16 +507,21 @@ export function DashboardProvider({ children }: { children: ReactNode }) {
       nodeHealth,
       nodeHealthError,
       refreshNodeHealth,
-      cards,
+      liveCards,
       cardsLoading,
       cardsError,
       refreshCards,
       createCard,
       burnCard,
       settlementLogs,
-      connectedApps,
-      connectDemoApp,
-      revokeDemoApp,
+      topups,
+      topupError,
+      refreshTopups,
+      pairs,
+      pairsError,
+      refreshPairs,
+      pairApp,
+      revokePair,
       sessionApiKeys,
       registerSessionApiKey,
       removeSessionApiKey,

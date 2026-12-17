@@ -17,7 +17,6 @@ export function ledgerToEntry(row: LedgerRow): SettlementLogEntry | null {
       amount_rusd: row.amount,
       note: `Card Burned · ${row.amount.toFixed(2)} ${row.asset} Returned`,
       created_at: row.created_at,
-      is_demo: false,
     };
   }
 
@@ -30,7 +29,6 @@ export function ledgerToEntry(row: LedgerRow): SettlementLogEntry | null {
     latency_ms: row.latency_ms ?? undefined,
     note: row.card_label,
     created_at: row.created_at,
-    is_demo: false,
   };
 
   switch (row.status) {

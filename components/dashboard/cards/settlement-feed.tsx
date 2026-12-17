@@ -9,32 +9,24 @@ import type { SettlementLogEntry } from "@/lib/dashboard/types";
 
 interface SettlementFeedProps {
   entries: SettlementLogEntry[];
-  hasDemoEntries: boolean;
 }
 
-export function SettlementFeed({
-  entries,
-  hasDemoEntries,
-}: SettlementFeedProps) {
+export function SettlementFeed({ entries }: SettlementFeedProps) {
   return (
     <aside className="dashboard-panel h-fit rounded-2xl p-5">
       <div className="flex items-center justify-between gap-2 pb-3.5 border-b border-white/[0.08]">
         <div className="flex items-center gap-2.5">
           <span className="h-2.5 w-2.5 shrink-0 rounded-full bg-[#22C55E] shadow-[0_0_8px_rgba(34,197,94,0.8)]" />
           <h2 className="text-[15.5px] font-semibold tracking-[-0.01em] text-white">
-            Live 60ms Fiber Settlement Feed
+            Ledger Feed
           </h2>
         </div>
-        {hasDemoEntries && (
-          <span className="shrink-0 rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F6C958]">
-            Demo
-          </span>
-        )}
       </div>
 
       {entries.length === 0 ? (
         <p className="py-8 text-center text-[13px] text-slate-400">
-          Belum ada aktivitas settlement pada sesi ini.
+          Belum ada baris ledger untuk wallet ini. Charge dan burn akan muncul di
+          sini setelah backend mencatatnya.
         </p>
       ) : (
         <ul className="divide-y divide-white/[0.07]">

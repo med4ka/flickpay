@@ -7,18 +7,16 @@ import type { CardThemeVariant, CreateCardRequest } from "@/lib/dashboard/types"
 interface CreateCardModalProps {
   open: boolean;
   defaultCkbAddress: string;
-  isDemoMode: boolean;
   onClose: () => void;
   onCreate: (
     payload: CreateCardRequest,
     variant: CardThemeVariant
-  ) => Promise<{ card_id: string; api_key: string; is_demo?: boolean }>;
+  ) => Promise<{ card_id: string; api_key: string }>;
 }
 
 export function CreateCardModal({
   open,
   defaultCkbAddress,
-  isDemoMode,
   onClose,
   onCreate,
 }: CreateCardModalProps) {
@@ -32,7 +30,6 @@ export function CreateCardModal({
   const [createdResult, setCreatedResult] = useState<{
     card_id: string;
     api_key: string;
-    is_demo?: boolean;
   } | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -116,9 +113,8 @@ export function CreateCardModal({
               Create Flick Card
             </h2>
             <p className="mt-0.5 text-[12.5px] text-slate-400">
-              {isDemoMode
-                ? "Mode Demo aktif — kartu simulasi akan dibuat di browser."
-                : "Kartu baru akan dibuat melalui POST /api/cards."}
+              Kartu baru dibuat melalui POST /api/cards dan tokennya hanya
+              tampil sekali.
             </p>
           </div>
           <button
@@ -136,7 +132,6 @@ export function CreateCardModal({
             <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-4">
               <p className="text-[13px] font-semibold text-emerald-300">
                 Kartu berhasil dibuat!
-                {createdResult.is_demo ? " (Demo Mode)" : ""}
               </p>
               <p className="mt-1 text-[12px] text-slate-300">
                 Simpan API key berikut sekarang. Demi keamanan, backend hanya

@@ -5,16 +5,6 @@ import { AgentApiPanel } from "@/components/dashboard/connect/agent-api-panel";
 import { DappPairingPanel } from "@/components/dashboard/connect/dapp-pairing-panel";
 import { useDashboard } from "@/lib/dashboard/dashboard-context";
 
-function parseDomainFromUri(uri: string): string {
-  try {
-    const normalized = uri.includes("://") ? uri : `https://${uri}`;
-    const url = new URL(normalized);
-    return url.host || uri.slice(0, 28);
-  } catch {
-    return uri.slice(0, 28);
-  }
-}
-
 export function ConnectView() {
   const {
     apiBaseUrl,
@@ -23,10 +13,11 @@ export function ConnectView() {
     cards,
     burnCard,
     settlementLogs,
-    refreshVault,
-    connectedApps,
-    connectDemoApp,
-    revokeDemoApp,
+    refreshAll,
+    pairs,
+    pairsError,
+    pairApp,
+    revokePair,
     sessionApiKeys,
   } = useDashboard();
 
@@ -36,22 +27,26 @@ export function ConnectView() {
     text: string;
   } | null>(null);
 
-  const handleConnectApp = (uri: string) => {
-    const domain = parseDomainFromUri(uri);
-    connectDemoApp(domain);
+  const handlePair = async (cardId: string, uri: string) => {
+    const pair = await pairApp(cardId, uri);
     setNotice({
       tone: "success",
-      text: `Simulasi koneksi untuk "${domain}" berhasil ditambahkan (Demo Mode).`,
+      text: `"${pair.domain}" terhubung ke kartu ${pair.card_label}.`,
     });
   };
 
-  const handleRevokeApp = (appId: string) => {
-    const target = connectedApps.find((a) => a.id === appId);
-    revokeDemoApp(appId);
-    if (target) {
+  const handleRevoke = async (pairingId: string) => {
+    const target = pairs.find((p) => p.pairing_id === pairingId);
+    try {
+      await revokePair(pairingId);
       setNotice({
         tone: "success",
-        text: `Koneksi "${target.domain}" dicabut (Demo Mode).`,
+        text: `Koneksi "${target?.domain ?? pairingId}" dicabut.`,
+      });
+    } catch (err) {
+      setNotice({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Gagal mencabut koneksi.",
       });
     }
   };
@@ -73,7 +68,11 @@ export function ConnectView() {
   };
 
   const apiLogs = settlementLogs.filter(
-    (entry) => entry.type === "SETTLED" || entry.type === "BLOCKED" || entry.type === "PENDING"
+    (entry) =>
+      entry.type === "SETTLED" ||
+      entry.type === "BLOCKED" ||
+      entry.type === "FAILED" ||
+      entry.type === "PENDING"
   );
 
   return (
@@ -99,9 +98,11 @@ export function ConnectView() {
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <DappPairingPanel
-          apps={connectedApps}
-          onConnectApp={handleConnectApp}
-          onRevokeApp={handleRevokeApp}
+          cards={cards}
+          pairs={pairs}
+          error={pairsError}
+          onPair={handlePair}
+          onRevoke={handleRevoke}
         />
 
         <AgentApiPanel
@@ -113,7 +114,7 @@ export function ConnectView() {
           backendOnline={backendStatus === "online"}
           sessionApiKeys={sessionApiKeys}
           onBurnCard={handleBurnCardKey}
-          onCharged={refreshVault}
+          onCharged={refreshAll}
           logs={apiLogs}
         />
       </div>

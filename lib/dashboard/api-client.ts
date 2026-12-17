@@ -6,8 +6,9 @@ import type {
   CreateCardRequest,
   CreateCardResponse,
   NodeHealthResponse,
-  TopUpLightningResponse,
+  PairView,
   TopUpRusdResponse,
+  TopupView,
   VaultResponse,
 } from "@/lib/dashboard/types";
 
@@ -50,7 +51,7 @@ async function requestJson<T>(
     });
   } catch {
     throw new FlickPayApiError(
-      `Tidak dapat menghubungi backend di ${baseUrl}. Pastikan server Go berjalan.`,
+      `Tidak dapat menghubungi backend di ${baseUrl || "/api"}. Pastikan server Go berjalan.`,
       { status: 0, code: "NETWORK_UNREACHABLE", isNetworkError: true }
     );
   }
@@ -130,6 +131,18 @@ export function burnCardApi(
   );
 }
 
+export async function fetchTopups(
+  baseUrl: string,
+  ckbAddress: string
+): Promise<TopupView[]> {
+  const query = encodeURIComponent(ckbAddress);
+  const res = await requestJson<{ topups: TopupView[] }>(
+    baseUrl,
+    `/api/topups?ckb_address=${query}`
+  );
+  return Array.isArray(res.topups) ? res.topups : [];
+}
+
 export function createRusdTopupApi(
   baseUrl: string,
   ckbAddress: string,
@@ -145,11 +158,45 @@ export function createLightningTopupApi(
   baseUrl: string,
   ckbAddress: string,
   amount: number
-): Promise<TopUpLightningResponse> {
-  return requestJson<TopUpLightningResponse>(baseUrl, "/api/topup/lightning", {
+): Promise<TopUpRusdResponse> {
+  return requestJson<TopUpRusdResponse>(baseUrl, "/api/topup/lightning", {
     method: "POST",
     body: JSON.stringify({ ckb_address: ckbAddress, amount }),
   });
+}
+
+export async function fetchPairs(
+  baseUrl: string,
+  ckbAddress: string
+): Promise<PairView[]> {
+  const query = encodeURIComponent(ckbAddress);
+  const res = await requestJson<{ pairs: PairView[] }>(
+    baseUrl,
+    `/api/connect?ckb_address=${query}`
+  );
+  return Array.isArray(res.pairs) ? res.pairs : [];
+}
+
+export function pairAppApi(
+  baseUrl: string,
+  cardId: string,
+  pairingUri: string
+): Promise<PairView> {
+  return requestJson<PairView>(baseUrl, "/api/connect/pair", {
+    method: "POST",
+    body: JSON.stringify({ card_id: cardId, pairing_uri: pairingUri }),
+  });
+}
+
+export function revokePairApi(
+  baseUrl: string,
+  pairingId: string
+): Promise<PairView> {
+  return requestJson<PairView>(
+    baseUrl,
+    `/api/connect/${encodeURIComponent(pairingId)}/revoke`,
+    { method: "POST", body: "{}" }
+  );
 }
 
 export function chargeInvoiceApi(

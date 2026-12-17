@@ -1,15 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { QrInvoiceBox } from "@/components/dashboard/top-up/qr-invoice-box";
-import {
-  SwapStepper,
-  type SwapStage,
-} from "@/components/dashboard/top-up/swap-stepper";
-import {
-  TopUpTabs,
-  type TopUpMethod,
-} from "@/components/dashboard/top-up/topup-tabs";
+import { SwapStepper, type TopupStage } from "@/components/dashboard/top-up/swap-stepper";
+import { TopUpTabs, type TopUpMethod } from "@/components/dashboard/top-up/topup-tabs";
 import { VaultHealthGrid } from "@/components/dashboard/top-up/vault-health-grid";
 import {
   createLightningTopupApi,
@@ -17,50 +11,68 @@ import {
   FlickPayApiError,
 } from "@/lib/dashboard/api-client";
 import { useDashboard } from "@/lib/dashboard/dashboard-context";
+import type { TopupView } from "@/lib/dashboard/types";
 
-const DEMO_LIGHTNING_INVOICE =
-  "lntb524u1p3k8x9fpp5demo9flickpay0lightning0invoice0preview";
-const DEMO_RUSD_INVOICE =
-  "fibd1000000001demo9flickpay0fiber0rusd0invoice0preview";
+function stageFor(topup: TopupView | null): TopupStage {
+  if (!topup) return "idle";
+  switch (topup.status) {
+    case "PAID":
+      return "paid";
+    case "EXPIRED":
+    case "CANCELLED":
+      return "expired";
+    default:
+      return "awaiting_payment";
+  }
+}
 
-// Pinned locale: a bare toLocaleString() formats by the runtime locale, so the
-// server (en-US) and the browser (id-ID) disagree and React hydration fails.
-const satsFormatter = new Intl.NumberFormat("id-ID");
-
-function formatSats(value: number): string {
-  return satsFormatter.format(value);
+function statusTone(status: TopupView["status"]): string {
+  switch (status) {
+    case "PAID":
+      return "text-emerald-400";
+    case "OPEN":
+      return "text-[#F6C958]";
+    default:
+      return "text-slate-400";
+  }
 }
 
 export function TopUpView() {
   const {
     ckbAddress,
     vaultBalance,
-    isDemoMode,
     apiBaseUrl,
     backendStatus,
     nodeHealth,
     nodeHealthError,
     refreshNodeHealth,
+    topups,
+    topupError,
+    refreshTopups,
+    refreshVault,
   } = useDashboard();
 
-  const [activeTab, setActiveTab] = useState<TopUpMethod>("lightning");
+  const [activeTab, setActiveTab] = useState<TopUpMethod>("rusd");
   const [amountInput, setAmountInput] = useState("50.00");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [infoMsg, setInfoMsg] = useState<string | null>(null);
-  const [generatedInvoice, setGeneratedInvoice] = useState<{
-    method: TopUpMethod;
-    invoice: string;
-    paymentHash?: string;
-    isDemo: boolean;
-  } | null>(null);
-  const [stage, setStage] = useState<SwapStage>("idle");
+  const [created, setCreated] = useState<TopupView | null>(null);
   const [loading, setLoading] = useState(false);
 
   const parsedAmount = Number(amountInput);
-  const estimatedSats =
-    Number.isFinite(parsedAmount) && parsedAmount > 0
-      ? Math.round(parsedAmount * 1048)
-      : 0;
+
+  // The newest invoice that belongs to the active rail, straight from the API.
+  // The list wins over the local response as soon as it refreshes, otherwise the
+  // stepper would keep showing OPEN after the poller moved the row to PAID.
+  const railTopup = useMemo(() => {
+    if (activeTab === "ckb") return null;
+    if (created) {
+      const fresh = topups.find((t) => t.topup_id === created.topup_id);
+      if (fresh) return fresh;
+      if (created.source === activeTab) return created;
+    }
+    return topups.find((t) => t.source === activeTab) ?? null;
+  }, [activeTab, created, topups]);
 
   const handleTabChange = (tab: TopUpMethod) => {
     setActiveTab(tab);
@@ -82,7 +94,7 @@ export function TopUpView() {
 
     if (!ckbAddress.trim()) {
       setErrorMsg(
-        "Alamat CKB belum diisi. Klik info wallet di kanan atas untuk mengisi ckb_address."
+        "Alamat CKB belum diisi. Klik tombol wallet di kanan atas untuk mengisi ckb_address."
       );
       return;
     }
@@ -94,98 +106,57 @@ export function TopUpView() {
 
     setLoading(true);
     try {
-      if (backendStatus === "online" && !isDemoMode) {
-        if (activeTab === "rusd") {
-          const res = await createRusdTopupApi(
-            apiBaseUrl,
-            ckbAddress,
-            parsedAmount
-          );
-          setGeneratedInvoice({
-            method: "rusd",
-            invoice: res.invoice_string,
-            isDemo: false,
-          });
-          setStage("invoice_ready");
-          setInfoMsg(
-            "Invoice Fiber berhasil dibuat dari backend. Bayar invoice ini melalui node Fiber; saldo vault tidak bertambah otomatis di build ini."
-          );
-          return;
-        }
+      const res =
+        activeTab === "rusd"
+          ? await createRusdTopupApi(apiBaseUrl, ckbAddress, parsedAmount)
+          : await createLightningTopupApi(apiBaseUrl, ckbAddress, parsedAmount);
 
-        if (activeTab === "lightning") {
-          const res = await createLightningTopupApi(
-            apiBaseUrl,
-            ckbAddress,
-            parsedAmount
-          );
-          setGeneratedInvoice({
-            method: "lightning",
-            invoice: res.invoice_string,
-            paymentHash: res.payment_hash,
-            isDemo: false,
-          });
-          setStage("awaiting_confirmation");
-          setInfoMsg(
-            `Invoice BTC Lightning dibuat (payment_hash: ${res.payment_hash.slice(0, 12)}...).`
-          );
-          return;
-        }
-      }
-
-      // Demo Mode simulation when backend is offline or Demo Mode is turned on
-      const demoInvoice =
-        activeTab === "lightning"
-          ? `${DEMO_LIGHTNING_INVOICE}_${parsedAmount}`
-          : `${DEMO_RUSD_INVOICE}_${parsedAmount}`;
-
-      setGeneratedInvoice({
-        method: activeTab,
-        invoice: demoInvoice,
-        isDemo: true,
+      setCreated({
+        topup_id: res.topup_id,
+        amount: res.amount,
+        asset: res.asset,
+        currency: res.currency,
+        source: res.source,
+        invoice_string: res.invoice_string,
+        payment_hash: res.payment_hash,
+        status: "OPEN",
+        paid_at: null,
+        created_at: res.created_at,
       });
-      setStage("awaiting_confirmation");
+      setInfoMsg(
+        "Invoice dibuat node. Saldo vault bertambah otomatis setelah invoice dibayar dan statusnya menjadi PAID."
+      );
+      await Promise.all([refreshTopups(), refreshVault()]);
     } catch (err) {
       if (err instanceof FlickPayApiError && err.code === "CCH_NOT_AVAILABLE") {
         setErrorMsg(
-          `CCH tidak tersedia di node devnet saat ini (${err.message}). Gunakan tab RUSD Direct untuk membuat invoice nyata.`
+          `CCH tidak tersedia di node ini (${err.message}). Pakai tab RUSD Direct untuk invoice nyata.`
         );
       } else {
         setErrorMsg(
           err instanceof Error ? err.message : "Gagal membuat invoice top-up."
         );
       }
-      setStage("idle");
     } finally {
       setLoading(false);
     }
   };
 
-  const activeInvoice =
-    generatedInvoice && generatedInvoice.method === activeTab
-      ? generatedInvoice.invoice
-      : isDemoMode && activeTab === "lightning"
-        ? DEMO_LIGHTNING_INVOICE
-        : isDemoMode && activeTab === "rusd"
-          ? DEMO_RUSD_INVOICE
-          : null;
-
-  const isPreviewDemo =
-    generatedInvoice?.method === activeTab ? generatedInvoice.isDemo : isDemoMode;
-
   const networkTitle =
     activeTab === "lightning"
-      ? "Bitcoin Lightning Testnet"
+      ? "Bitcoin Lightning (CCH)"
       : activeTab === "rusd"
-        ? "Fiber Network Invoice (Fibd)"
+        ? "Fiber Invoice (Fibd)"
         : "CKB Native Deposit";
 
   const buttonLabel =
     activeTab === "lightning"
-      ? "Generate Lightning Swap QR"
+      ? "Generate Lightning Invoice"
       : activeTab === "rusd"
-        ? "Generate RUSD Fiber Invoice"
+        ? "Generate Fiber Invoice"
         : "CKB Native Coming Soon";
+
+  const stage = stageFor(railTopup);
 
   return (
     <div className="space-y-6">
@@ -204,10 +175,8 @@ export function TopUpView() {
         )}
       </div>
 
-      {/* Main Top-Up Form + QR Container */}
       <section className="dashboard-panel rounded-2xl p-5 sm:p-6">
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-center">
-          {/* Left Form */}
           <form
             onSubmit={handleGenerate}
             className="space-y-3.5 lg:border-r lg:border-white/[0.08] lg:pr-8"
@@ -245,9 +214,9 @@ export function TopUpView() {
 
             <p className="text-[12.5px] text-[#9BA5B9] tabular-nums">
               {activeTab === "lightning"
-                ? `(~${formatSats(estimatedSats)} sats)`
+                ? "Invoice Lightning dibuat lewat CCH; butuh node dengan backend LND."
                 : activeTab === "rusd"
-                  ? "Membuat Fiber invoice (currency: Fibd) via POST /api/topup/rusd."
+                  ? "Invoice Fiber (currency: Fibd) via POST /api/topup/rusd."
                   : "Deposit langsung L1 CKB belum tersedia di backend API saat ini."}
             </p>
 
@@ -272,28 +241,29 @@ export function TopUpView() {
             </button>
           </form>
 
-          {/* Right QR & Invoice */}
           <div className="lg:pl-2">
             <QrInvoiceBox
               title={networkTitle}
-              invoiceString={activeInvoice}
-              isDemoPreview={isPreviewDemo}
+              invoiceString={railTopup?.invoice_string ?? null}
               unavailableText={
                 activeTab === "ckb"
                   ? "Metode CKB Native belum didukung oleh endpoint backend. Gunakan RUSD Direct atau BTC Lightning."
                   : undefined
               }
             />
+            {railTopup && (
+              <p className="mt-3 font-mono text-[11.5px] text-[#7E89A0]">
+                {railTopup.amount.toFixed(2)} {railTopup.asset} ·{" "}
+                <span className={statusTone(railTopup.status)}>
+                  {railTopup.status}
+                </span>
+              </p>
+            )}
           </div>
         </div>
 
-        {/* 3-Step Status Indicator */}
         <div className="mt-6">
-          <SwapStepper
-            method={activeTab}
-            stage={stage}
-            isDemoPreview={isPreviewDemo}
-          />
+          <SwapStepper method={activeTab} stage={stage} />
         </div>
       </section>
 
@@ -303,10 +273,46 @@ export function TopUpView() {
         </p>
       )}
 
-      {/* Bottom Health Grid */}
+      <section className="dashboard-panel rounded-2xl p-5 sm:p-6">
+        <div className="flex items-center justify-between gap-3">
+          <h2 className="text-[17px] font-bold text-white">Top-up history</h2>
+          {topupError && (
+            <span className="text-[12px] text-red-300">{topupError}</span>
+          )}
+        </div>
+
+        {topups.length === 0 ? (
+          <p className="py-6 text-center text-[13px] text-slate-400">
+            Belum ada invoice top-up untuk wallet ini.
+          </p>
+        ) : (
+          <ul className="mt-3 divide-y divide-white/[0.07]">
+            {topups.map((topup) => (
+              <li
+                key={topup.topup_id}
+                className="flex flex-wrap items-center justify-between gap-2 py-3 font-mono text-[12.5px]"
+              >
+                <span className="text-slate-200 tabular-nums">
+                  {topup.amount.toFixed(2)} {topup.asset}{" "}
+                  <span className="text-white/35">·</span> {topup.source}
+                </span>
+                <span className={statusTone(topup.status)}>{topup.status}</span>
+                <span className="text-[#7E89A0]">
+                  {topup.paid_at
+                    ? `paid ${new Date(topup.paid_at).toLocaleString("id-ID")}`
+                    : new Date(topup.created_at).toLocaleString("id-ID")}
+                </span>
+                <span className="text-[#5C6577]" title={topup.payment_hash}>
+                  {topup.payment_hash.slice(0, 12)}…
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
       <VaultHealthGrid
         vaultBalance={vaultBalance}
-        isDemoMode={isDemoMode}
         backendStatus={backendStatus}
         nodeHealth={nodeHealth}
       />

@@ -3,11 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { usePathname } from "next/navigation";
 import { WalletIcon } from "@/components/dashboard/dashboard-icons";
-import {
-  DEFAULT_DEMO_CKB_ADDRESS,
-  truncateAddress,
-  useDashboard,
-} from "@/lib/dashboard/dashboard-context";
+import { truncateAddress, useDashboard } from "@/lib/dashboard/dashboard-context";
 
 function getPageTitle(pathname: string): string {
   if (pathname.startsWith("/dashboard/connect")) return "Connect";
@@ -26,38 +22,43 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
     ckbAddress,
     setCkbAddress,
     vaultBalance,
-    isDemoMode,
-    setIsDemoMode,
     backendStatus,
+    nodeHealth,
     nodeLatencyMs,
     publicApiBaseUrl,
   } = useDashboard();
 
   const [walletOpen, setWalletOpen] = useState(false);
   const [addressInput, setAddressInput] = useState(ckbAddress);
+  const [addressError, setAddressError] = useState<string | null>(null);
 
   const handleSaveAddress = (e: FormEvent) => {
     e.preventDefault();
-    if (!addressInput.trim()) return;
-    setCkbAddress(addressInput);
-    setWalletOpen(false);
-  };
-
-  const handleResetDemo = () => {
-    setCkbAddress(DEFAULT_DEMO_CKB_ADDRESS);
-    setAddressInput(DEFAULT_DEMO_CKB_ADDRESS);
-    setIsDemoMode(true);
+    const trimmed = addressInput.trim();
+    if (!trimmed) {
+      setAddressError("Alamat CKB tidak boleh kosong.");
+      return;
+    }
+    setAddressError(null);
+    setCkbAddress(trimmed);
     setWalletOpen(false);
   };
 
   const networkDotColor =
-    backendStatus === "offline"
-      ? "bg-[#F59E0B]"
-      : "bg-[#22C55E]";
+    backendStatus === "offline" ? "bg-[#F59E0B]" : "bg-[#22C55E]";
+
+  // The pill shows what the node actually reports, not a canned string.
+  const networkLabel =
+    backendStatus === "online" && nodeHealth
+      ? `Fiber v${nodeHealth.version} · ${nodeHealth.channel_count} channel${nodeHealth.channel_count === 1 ? "" : "s"}`
+      : backendStatus === "online"
+        ? "Fiber API online · node unreachable"
+        : backendStatus === "checking"
+          ? "Connecting to the API…"
+          : "API offline";
 
   return (
     <header className="relative z-30 flex flex-wrap items-center justify-between gap-3 border-b border-white/[0.06] px-5 py-4 sm:px-8 sm:py-5">
-      {/* Left: Mobile drawer button + Page Title */}
       <div className="flex items-center gap-3">
         <button
           type="button"
@@ -84,35 +85,27 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
         </h1>
       </div>
 
-      {/* Right: Network status pill + Wallet & Vault pill */}
       <div className="flex flex-wrap items-center gap-2.5">
-        {/* Network Status Pill */}
         <div
           title={
             backendStatus === "online"
-              ? `Connected to ${publicApiBaseUrl}${nodeLatencyMs !== null ? ` (${nodeLatencyMs}ms)` : ""}`
-              : isDemoMode
-                ? "Running in Demo Mode (local API offline or optional)"
-                : `API unreachable at ${publicApiBaseUrl}`
+              ? `API ${publicApiBaseUrl}${nodeLatencyMs !== null ? ` (${nodeLatencyMs}ms)` : ""}`
+              : `API unreachable at ${publicApiBaseUrl}`
           }
           className="inline-flex items-center gap-2 rounded-full border border-white/[0.1] bg-[#121620]/85 px-3.5 py-1.5 text-[12px] font-medium text-[#D6DCE8] sm:text-[12.5px]"
         >
           <span className="relative flex h-2 w-2 items-center justify-center">
-            <span
-              className={`inline-flex h-2 w-2 rounded-full ${networkDotColor}`}
-            />
+            <span className={`inline-flex h-2 w-2 rounded-full ${networkDotColor}`} />
           </span>
-          <span className="whitespace-nowrap">
-            CKB Testnet <span className="text-white/40">·</span> Fiber + BTC LN (CCH)
-          </span>
+          <span className="whitespace-nowrap">{networkLabel}</span>
         </div>
 
-        {/* Wallet / Vault Pill with configuration popover */}
         <div className="relative">
           <button
             type="button"
             onClick={() => {
               setAddressInput(ckbAddress);
+              setAddressError(null);
               setWalletOpen((prev) => !prev);
             }}
             className="inline-flex items-center gap-2 rounded-full border border-white/[0.12] bg-[#121620]/90 px-3.5 py-1.5 text-[12px] font-medium text-[#E2E8F0] transition-colors hover:border-[#F6C958]/45 hover:bg-[#171D2B] sm:text-[12.5px]"
@@ -125,18 +118,13 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
             <span className="tabular-nums text-white">
               {vaultBalance.toFixed(2)} RUSD
             </span>
-            {isDemoMode && (
-              <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F6C958]">
-                Demo
-              </span>
-            )}
           </button>
 
           {walletOpen && (
             <div className="dashboard-panel absolute right-0 mt-2 w-[310px] rounded-2xl p-4 shadow-2xl sm:w-[340px]">
               <div className="mb-3 flex items-center justify-between">
                 <span className="text-[13px] font-semibold text-white">
-                  Wallet &amp; Mode Settings
+                  Vault wallet
                 </span>
                 <button
                   type="button"
@@ -153,7 +141,7 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
                     htmlFor="ckb-address-input"
                     className="mb-1 block text-[11.5px] text-slate-400"
                   >
-                    CKB Address (untuk query /api/cards)
+                    CKB address pemilik vault
                   </label>
                   <input
                     id="ckb-address-input"
@@ -163,56 +151,26 @@ export function Header({ onOpenMobileMenu }: HeaderProps) {
                     placeholder="ckt1q..."
                     className="w-full rounded-lg border border-white/10 bg-[#0B0D12] px-3 py-2 font-mono text-[12px] text-white placeholder:text-slate-500 focus:border-[#F6C958]/60 focus:outline-none"
                   />
+                  <p className="mt-1 text-[11px] text-slate-500">
+                    Semua angka di dashboard dibaca dari API untuk alamat ini.
+                    Wallet connector CCC belum dipasang di build ini.
+                  </p>
+                  {addressError && (
+                    <p className="mt-1 text-[11.5px] text-red-300">{addressError}</p>
+                  )}
                 </div>
 
-                <div className="flex items-center justify-between rounded-lg border border-white/[0.07] bg-white/[0.02] px-3 py-2">
-                  <div>
-                    <p className="text-[12px] font-medium text-white">
-                      Demo Mode
-                    </p>
-                    <p className="text-[11px] text-slate-400">
-                      Tampilkan data contoh jika backend mati
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={isDemoMode}
-                    onClick={() => setIsDemoMode(!isDemoMode)}
-                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full transition-colors ${
-                      isDemoMode ? "bg-[#10B981]" : "bg-slate-700"
-                    }`}
-                  >
-                    <span
-                      className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform mt-0.5 ${
-                        isDemoMode ? "translate-x-4.5" : "translate-x-0.5"
-                      }`}
-                    />
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={handleResetDemo}
-                    className="rounded-lg border border-white/10 px-3 py-1.5 text-[12px] text-slate-300 hover:bg-white/[0.05]"
-                  >
-                    Reset Demo
-                  </button>
-                  <button
-                    type="submit"
-                    className="rounded-lg bg-white px-3.5 py-1.5 text-[12px] font-semibold text-[#0B0D12] hover:bg-slate-200"
-                  >
-                    Simpan Alamat
-                  </button>
-                </div>
+                <button
+                  type="submit"
+                  className="w-full rounded-lg bg-white px-3.5 py-2 text-[12.5px] font-semibold text-[#0B0D12] hover:bg-slate-200"
+                >
+                  Simpan Alamat
+                </button>
               </form>
 
               <p className="mt-3 border-t border-white/[0.07] pt-2.5 text-[11px] text-slate-400">
                 API Endpoint:{" "}
-                <span className="font-mono text-slate-300">
-                  {publicApiBaseUrl}
-                </span>{" "}
+                <span className="font-mono text-slate-300">{publicApiBaseUrl}</span>{" "}
                 ({backendStatus})
               </p>
             </div>

@@ -11,8 +11,7 @@ export function CardsView() {
   const {
     ckbAddress,
     vaultBalance,
-    isDemoMode,
-    setIsDemoMode,
+    vault,
     backendStatus,
     cards,
     cardsLoading,
@@ -37,7 +36,7 @@ export function CardsView() {
       const res = await burnCard(cardId);
       setStatusNotice({
         tone: "success",
-        text: `Kartu berhasil dibakar. ${res.reclaimed_amount.toFixed(2)} RUSD dikembalikan ke limit bebas.`,
+        text: `Kartu dibakar. ${res.reclaimed_amount.toFixed(2)} RUSD dikembalikan ke limit bebas.`,
       });
     } catch (err) {
       setStatusNotice({
@@ -51,7 +50,6 @@ export function CardsView() {
 
   return (
     <div className="space-y-5">
-      {/* Main Vault Summary Banner */}
       <section className="dashboard-panel flex flex-col justify-between gap-4 rounded-2xl p-4 sm:flex-row sm:items-center sm:p-5">
         <div className="flex items-center gap-4">
           <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-white/10 bg-white/[0.03] text-slate-200">
@@ -62,29 +60,29 @@ export function CardsView() {
               <p className="text-[12.5px] font-medium text-[#9BA5B9]">
                 Main Vault:
               </p>
-              {isDemoMode ? (
-                <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F6C958]">
-                  Demo Balance
-                </span>
-              ) : (
-                <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-300">
-                  Vault RUSD
+              {backendStatus === "online" && (
+                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-400">
+                  Live API
                 </span>
               )}
-              {backendStatus === "online" && !isDemoMode && (
-                <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-400">
-                  Cards Live API
+              {vault && vault.active_cards > 0 && (
+                <span className="rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-300">
+                  {vault.active_cards} active · {vault.total_remaining.toFixed(2)} RUSD headroom
                 </span>
               )}
             </div>
             <p className="mt-0.5 text-[24px] font-bold tracking-[-0.02em] text-white tabular-nums sm:text-[26px]">
               {vaultBalance.toFixed(2)} RUSD
             </p>
+            <p className="mt-0.5 text-[11.5px] text-[#7E89A0]">
+              Saldo ini naik setelah invoice top-up dibayar dan node melaporkannya
+              settled.
+            </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          {backendStatus === "online" && (
+          {ckbAddress && (
             <button
               type="button"
               onClick={() => void refreshCards()}
@@ -137,10 +135,20 @@ export function CardsView() {
         </div>
       )}
 
-      {/* Main 2-Column Workspace */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1fr)_360px]">
         <section aria-label="User Flick Cards" className="space-y-4">
-          {cardsLoading && cards.length === 0 ? (
+          {!ckbAddress ? (
+            <div className="dashboard-panel rounded-2xl p-8 text-center">
+              <p className="text-[15px] font-medium text-white">
+                Wallet belum diatur
+              </p>
+              <p className="mt-1 text-[13px] text-slate-400">
+                Isi alamat CKB di tombol wallet kanan atas. Dashboard membaca
+                kartu, saldo vault, top-up dan koneksi dApp dari API untuk
+                alamat itu.
+              </p>
+            </div>
+          ) : cardsLoading && cards.length === 0 ? (
             <div className="dashboard-panel rounded-2xl p-8 text-center text-[13.5px] text-slate-400">
               Memuat daftar kartu dari server...
             </div>
@@ -150,19 +158,9 @@ export function CardsView() {
                 Belum ada Flick Card untuk alamat ini
               </p>
               <p className="mt-1 text-[13px] text-slate-400">
-                Klik tombol &ldquo;+ Create Flick Card&rdquo; untuk membuat
-                kartu baru melalui API, atau aktifkan Demo Mode untuk melihat
-                contoh.
+                Klik &ldquo;+ Create Flick Card&rdquo; untuk membuat kartu baru
+                melalui API.
               </p>
-              {!isDemoMode && (
-                <button
-                  type="button"
-                  onClick={() => setIsDemoMode(true)}
-                  className="mt-4 rounded-lg border border-white/15 bg-white/[0.04] px-3.5 py-1.5 text-[12.5px] text-slate-200 hover:bg-white/[0.08]"
-                >
-                  Aktifkan Demo Mode
-                </button>
-              )}
             </div>
           ) : (
             cards.map((card) => (
@@ -176,10 +174,7 @@ export function CardsView() {
           )}
         </section>
 
-        <SettlementFeed
-          entries={settlementLogs}
-          hasDemoEntries={settlementLogs.some((item) => item.is_demo)}
-        />
+        <SettlementFeed entries={settlementLogs} />
       </div>
 
       {/* Mounted only while open: that re-seeds the form's CKB address from the
@@ -188,7 +183,6 @@ export function CardsView() {
         <CreateCardModal
           open={modalOpen}
           defaultCkbAddress={ckbAddress}
-          isDemoMode={isDemoMode || backendStatus !== "online"}
           onClose={() => setModalOpen(false)}
           onCreate={createCard}
         />

@@ -10,7 +10,7 @@ import { chargeInvoiceApi } from "@/lib/dashboard/api-client";
 import type { DashboardCard, SettlementLogEntry } from "@/lib/dashboard/types";
 
 function maskApiKey(key: string): string {
-  if (key.length <= 16) return "flk_live_••••••••842a";
+  if (key.length <= 16) return "flk_live_••••••••";
   return `${key.slice(0, 9)}••••••••${key.slice(-4)}`;
 }
 
@@ -63,11 +63,11 @@ export function AgentApiPanel({
   const storedKey = selectedCard
     ? sessionApiKeys[selectedCard.card_id]
     : undefined;
+  // The plaintext token is shown once at creation; after that the server only
+  // holds a hash, so the panel says that instead of inventing digits.
   const maskedDisplayKey = storedKey
     ? maskApiKey(storedKey)
-    : selectedCard?.is_demo
-      ? "flk_live_••••••••842a"
-      : "Key hashed on server (only shown once at creation)";
+    : "Hash tersimpan di server · key hanya tampil saat kartu dibuat";
 
   const curlSnippet = `curl -X POST ${chargeEndpoint} \\
   -H "Authorization: Bearer $FLICK_KEY" \\
@@ -147,7 +147,7 @@ export function AgentApiPanel({
               activeCards.map((card) => (
                 <option key={card.card_id} value={card.card_id}>
                   Using: {card.label} · {card.remaining.toFixed(2)}{" "}
-                  {card.asset} left{card.is_demo ? " (Demo)" : ""}
+                  {card.asset} left
                 </option>
               ))
             )}
@@ -308,13 +308,8 @@ export function AgentApiPanel({
       <div className="mt-6 border-t border-white/[0.08] pt-4">
         <div className="mb-2 flex items-center justify-between">
           <h3 className="text-[15.5px] font-semibold text-white">
-            Live API Settlement Log
+            Settlement Log
           </h3>
-          {logs.some((l) => l.is_demo) && (
-            <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F6C958]">
-              Demo
-            </span>
-          )}
         </div>
 
         {logs.length === 0 ? (

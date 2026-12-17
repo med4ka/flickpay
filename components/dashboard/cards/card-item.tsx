@@ -28,10 +28,6 @@ function formatExpiryCountdown(
 ): string {
   if (card.status === "BURNED") return "Burned";
 
-  if (card.demo_expires_in_minutes !== undefined) {
-    return formatDurationMinutes(card.demo_expires_in_minutes);
-  }
-
   if (nowMs === null) {
     return "Active Window";
   }
@@ -85,15 +81,10 @@ export function CardItem({
       )
       : 0;
 
-  const reclaimAmount =
-    card.reclaimed_amount !== undefined
-      ? card.reclaimed_amount
-      : Math.max(
-        0,
-        card.spend_cap -
-        card.spent_amount -
-        card.reserved_amount
-      );
+  const reclaimAmount = Math.max(
+    0,
+    card.spend_cap - card.spent_amount - card.reserved_amount
+  );
 
   return (
     <article className="dashboard-panel rounded-2xl p-4 transition-colors hover:border-white/[0.15] sm:p-5">
@@ -115,12 +106,6 @@ export function CardItem({
             <h3 className="truncate text-[17px] font-semibold tracking-[-0.01em] text-white">
               {card.label}
             </h3>
-
-            {card.is_demo && (
-              <span className="rounded bg-[#F6C958]/15 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[#F6C958]">
-                Demo
-              </span>
-            )}
           </div>
 
           {isBurned ? (
