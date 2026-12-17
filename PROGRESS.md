@@ -253,3 +253,20 @@
   - Invoice top-up "nyangkut" di layar setelah ganti wallet.
 - **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (dengan `TEST_DATABASE_URL`), `npm run lint`, `npx tsc --noEmit`, `npm run build`, `powershell -File backend/test_e2e.ps1` -> PASS (64 check).
 - **Skipped**: `get_cch_order` (butuh node dengan backend LND; tidak bisa diverifikasi di devnet), tab CKB Native (belum ada endpoint deposit L1), signature CCC di `POST /api/cards`.
+
+## B11 - Dashboard Bahasa Inggris + Gate Wallet + Log Backend Bersih (SELESAI)
+- **Status**: Selesai & diuji pada build produksi (`npm run build` + `npm start`, bukan dev server).
+- **File disentuh**:
+  - `components/dashboard/wallet-gate.tsx` (baru) + `dashboard-layout.tsx` - panel "Set a vault wallet to begin" di atas semua halaman dashboard saat belum ada alamat, lengkap dengan input + tombol `Load vault`.
+  - `components/dashboard/{header,cards-view,card-item,create-card-modal,dashboard-icons}` dan `connect/{connect-view,dapp-pairing-panel,agent-api-panel}` serta `top-up/{topup-view,swap-stepper,qr-invoice-box,vault-health-grid}` - seluruh teks UI jadi Bahasa Inggris; tanggal pakai locale `en-GB` (tetap eksplisit supaya tidak ada hydration mismatch).
+  - Tombol `Create Flick Card` disable + tooltip saat belum ada wallet; panel Connect menampilkan ajakan "Go to Cards" saat belum ada kartu aktif (sebelumnya dropdown diam karena disabled); form Top-Up disable sampai wallet diisi.
+  - `lib/dashboard/{api-client,dashboard-context}` - pesan error jadi Bahasa Inggris.
+  - `backend/internal/config/database.go` - logger GORM `IgnoreRecordNotFoundError`; baris `record not found` yang rutin (wallet belum punya baris) tidak lagi tampil merah seperti error.
+- **Kenapa**: user melihat dashboard "kaya placeholder" dan dropdown mati. Dua sebab: (1) tab browser masih memuat chunk dari dev server yang sudah di-restart (chunk dev berubah tiap restart -> JS mati), dan (2) empty state tidak menjelaskan apa yang harus dilakukan, plus teks campur Indonesia.
+- **Verifikasi (Playwright, build produksi)**:
+  - gate tampil, tombol create disabled sebelum wallet -> enabled setelah `Load vault`;
+  - modal terbuka, `POST /api/cards` menghasilkan `flk_live_...`, kartu muncul di grid;
+  - halaman Connect: `#pair-card-select` enabled setelah ada kartu, pairing `precheck.example` tersimpan dan tampil;
+  - Top-Up: input aktif, invoice `fibd1...` berhasil dibuat;
+  - tidak ada error konsol/pageerror di keempat halaman; HTML kelima route bersih dari teks Indonesia.
+- **Skipped**: wallet connector CCC (alamat masih diketik), `get_cch_order`, deposit CKB native.
