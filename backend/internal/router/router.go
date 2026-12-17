@@ -43,7 +43,13 @@ func Register(app *fiber.App, h Handlers) {
 
 	api.Get("/vault", h.Vault.Summary)
 
+	api.Post("/connect/pair", h.Pair.Create)
+	api.Get("/connect", h.Pair.List)
+	api.Post("/connect/:id/revoke", h.Pair.Revoke)
+
 	api.Post("/topup/rusd", h.Topup.RUSD)
+	api.Get("/topups", h.Topup.List)
+	api.Get("/topup/status", h.Topup.Status)
 	api.Post("/topup/lightning", h.Topup.Lightning)
 
 	api.Post("/v1/charge", h.Charge.Create)
@@ -55,6 +61,7 @@ type Handlers struct {
 	Health *handler.Health
 	Card   *handler.Card
 	Vault  *handler.Vault
+	Pair   *handler.Pair
 	Topup  *handler.Topup
 	Charge *handler.Charge
 }

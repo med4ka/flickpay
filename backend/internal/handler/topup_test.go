@@ -7,6 +7,9 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/med4ka/flickpay/backend/internal/repository"
 )
 
 // fakeNode answers each JSON-RPC method with a canned body, so handler tests
@@ -120,6 +123,9 @@ func TestNodeHealthReturns503WhenNodeDown(t *testing.T) {
 }
 
 func TestTopupRUSDReturnsInvoiceString(t *testing.T) {
+	db := testDB(t)
+	address := "ckt1qtophandler" + time.Now().Format("150405.000000")
+
 	var seen struct {
 		Params []map[string]any `json:"params"`
 	}
@@ -132,12 +138,17 @@ func TestTopupRUSDReturnsInvoiceString(t *testing.T) {
 			t.Errorf("decode upstream request: %v", err)
 		}
 		seen.Params = req.Params
-		io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"invoice_address":"fibd1000000001p4f2654s","invoice":{"currency":"Fibd","amount":"0x5f5e100"}}}`)
+		io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"invoice_address":"fibd1000000001p4f2654s","invoice":{"currency":"Fibd","amount":"0x5f5e100","data":{"payment_hash":"0x9f2c4d1e7b3a5c8f"}}}}`)
 	}))
 	defer node.Close()
 
-	body := `{"ckb_address":"ckt1qtest","amount":1}`
-	res, err := newApp(node.URL).Test(postJSON("/api/topup/rusd", body))
+	t.Cleanup(func() {
+		db.Where("payment_hash = ?", "0x9f2c4d1e7b3a5c8f").Delete(&repository.Topup{})
+		db.Delete(&repository.User{}, "ckb_address = ?", address)
+	})
+
+	body := `{"ckb_address":"` + address + `","amount":1}`
+	res, err := newAppWithTopups(node.URL, repository.NewTopups(db)).Test(postJSON("/api/topup/rusd", body))
 	if err != nil {
 		t.Fatalf("request failed: %v", err)
 	}
@@ -148,11 +159,21 @@ func TestTopupRUSDReturnsInvoiceString(t *testing.T) {
 		t.Fatalf("status = %d, want 201 (body %s)", res.StatusCode, raw)
 	}
 	var got struct {
-		InvoiceString string `json:"invoice_string"`
+		TopupID       string  `json:"topup_id"`
+		InvoiceString string  `json:"invoice_string"`
+		PaymentHash   string  `json:"payment_hash"`
+		Amount        float64 `json:"amount"`
+		Status        string  `json:"status"`
 	}
 	decodeJSON(t, res.Body, &got)
 	if got.InvoiceString != "fibd1000000001p4f2654s" {
 		t.Fatalf("invoice_string = %q", got.InvoiceString)
+	}
+	if got.PaymentHash != "0x9f2c4d1e7b3a5c8f" || got.TopupID == "" || got.Status != "OPEN" {
+		t.Fatalf("top-up payload = %+v", got)
+	}
+	if got.Amount != 1 {
+		t.Fatalf("amount = %v, want 1", got.Amount)
 	}
 
 	// Amount must reach the node as hex base units (1 unit = 0x5f5e100).

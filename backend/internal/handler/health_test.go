@@ -20,13 +20,20 @@ import (
 // newApp wires the real router against nodeURL; topup and card never touch the
 // DB in these tests.
 func newApp(nodeURL string) *fiber.App {
+	return newAppWithTopups(nodeURL, repository.NewTopups(nil))
+}
+
+// newAppWithTopups wires the real router against nodeURL and a top-up store. A
+// nil store is fine for tests that never reach the invoice path.
+func newAppWithTopups(nodeURL string, topups *repository.Topups) *fiber.App {
 	node := fibernode.NewClient(nodeURL, time.Second)
 	cards := repository.NewCards(nil)
 	app := fiber.New()
 	router.Register(app, router.Handlers{
 		Health: handler.NewHealth(service.NewHealth(node)),
-		Card:   handler.NewCard(service.NewCardService(cards)),
-		Topup:  handler.NewTopup(service.NewTopup(node)),
+		Card:   handler.NewCard(service.NewCardService(cards, nil)),
+		Pair:   handler.NewPair(service.NewPairService(repository.NewPairs(nil), cards)),
+		Topup:  handler.NewTopup(service.NewTopup(node, topups)),
 		Charge: handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{})),
 	})
 	return app

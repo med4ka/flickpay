@@ -38,7 +38,7 @@ func TestGenerateAPIKeyIsPrefixedAndRandom(t *testing.T) {
 // These rejections happen before the repository is touched, so nil is a valid
 // dependency here and proves no DB call leaks through on bad input.
 func TestCardServiceRejectsInvalidInput(t *testing.T) {
-	cards := service.NewCardService(repository.NewCards(nil))
+	cards := service.NewCardService(repository.NewCards(nil), nil)
 	ctx := context.Background()
 
 	_, apiErr := cards.CreateCard(ctx, service.CreateCardRequest{SpendCap: 5, ExpiresInHour: 1})
@@ -83,7 +83,7 @@ func TestCardLifecycleTouchesRealDB(t *testing.T) {
 		t.Fatalf("migrate: %v", err)
 	}
 
-	cards := service.NewCardService(repository.NewCards(db))
+	cards := service.NewCardService(repository.NewCards(db), nil)
 	address := "ckt1qsvc" + time.Now().Format("150405.000000000")
 	ctx := context.Background()
 

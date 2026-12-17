@@ -39,14 +39,24 @@ func main() {
 	}
 	log.Print("database ready, schema migrated")
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	node := fibernode.NewClient(cfg.FiberRPCURL, cfg.FiberRPCTimeout)
 	cards := repository.NewCards(db)
+	topups := repository.NewTopups(db)
+	pairs := repository.NewPairs(db)
+
+	// Paid top-up invoices become vault credit. The sweep runs until shutdown so
+	// an invoice paid while the API was down is credited on the next boot.
+	go service.NewTopupSync(node, topups).Run(ctx, cfg.TopupPollInterval)
 
 	handlers := router.Handlers{
 		Health: handler.NewHealth(service.NewHealth(node)),
-		Card:   handler.NewCard(service.NewCardService(cards)),
+		Card:   handler.NewCard(service.NewCardService(cards, pairs)),
 		Vault:  handler.NewVault(service.NewVaultService(cards)),
-		Topup:  handler.NewTopup(service.NewTopup(node)),
+		Pair:   handler.NewPair(service.NewPairService(pairs, cards)),
+		Topup:  handler.NewTopup(service.NewTopup(node, topups)),
 		Charge: handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{
 			SettleTimeout: cfg.ChargeSettleTimeout,
 			PollInterval:  cfg.ChargePollInterval,
@@ -56,9 +66,6 @@ func main() {
 
 	app := fiber.New(fiber.Config{AppName: "FlickPay API"})
 	router.Register(app, handlers)
-
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
-	defer stop()
 
 	log.Printf("flickpay api listening on %s (fiber node: %s)", cfg.Addr, cfg.FiberRPCURL)
 	if err := app.Listen(cfg.Addr, fiber.ListenConfig{GracefulContext: ctx}); err != nil {

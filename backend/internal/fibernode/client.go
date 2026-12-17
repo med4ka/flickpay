@@ -20,6 +20,7 @@ const (
 	methodParseInvoice = "parse_invoice"
 	methodSendPayment  = "send_payment"
 	methodGetPayment   = "get_payment"
+	methodGetInvoice   = "get_invoice"
 	methodReceiveBTC   = "receive_btc"
 	requestID          = 1
 	maxBodyBytes       = 1 << 20
@@ -176,6 +177,22 @@ const (
 	PaymentFailed   = "Failed"
 )
 
+// Invoice status values reported by get_invoice.
+const (
+	InvoiceOpen      = "Open"
+	InvoiceReceived  = "Received"
+	InvoicePaid      = "Paid"
+	InvoiceExpired   = "Expired"
+	InvoiceCancelled = "Cancelled"
+)
+
+// InvoiceState is what get_invoice returns: the invoice plus its lifecycle state.
+type InvoiceState struct {
+	InvoiceAddress string  `json:"invoice_address"`
+	Status         string  `json:"status"`
+	Invoice        Invoice `json:"invoice"`
+}
+
 // Call posts one JSON-RPC request. A JSON-RPC error object comes back as rpcErr
 // (the transport still succeeded); err covers dial, HTTP status and decode failures.
 func (c *Client) Call(ctx context.Context, method string, params []any) (json.RawMessage, *RPCError, error) {
@@ -286,6 +303,13 @@ func (c *Client) SendPayment(ctx context.Context, invoice string) (*Payment, *RP
 // GetPayment returns the current state of a payment by hash.
 func (c *Client) GetPayment(ctx context.Context, paymentHash string) (*Payment, *RPCError, error) {
 	return decodeResult[Payment](c.Call(ctx, methodGetPayment, []any{map[string]string{"payment_hash": paymentHash}}))
+}
+
+// GetInvoice returns the lifecycle state of an invoice by payment hash. This is
+// how a top-up learns it was paid: the node owns the invoice, so its status is
+// the only trustworthy signal.
+func (c *Client) GetInvoice(ctx context.Context, paymentHash string) (*InvoiceState, *RPCError, error) {
+	return decodeResult[InvoiceState](c.Call(ctx, methodGetInvoice, []any{map[string]string{"payment_hash": paymentHash}}))
 }
 
 // ReceiveBTC opens a CCH order that swaps an incoming BTC Lightning payment into

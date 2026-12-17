@@ -39,6 +39,24 @@ const (
 	TxStatusFailed  TxStatus = "FAILED"
 )
 
+// TopupStatus tracks a top-up invoice from mint to settlement.
+type TopupStatus string
+
+const (
+	TopupStatusOpen      TopupStatus = "OPEN"
+	TopupStatusPaid      TopupStatus = "PAID"
+	TopupStatusExpired   TopupStatus = "EXPIRED"
+	TopupStatusCancelled TopupStatus = "CANCELLED"
+)
+
+// PairingStatus is the lifecycle of one dApp/app pairing.
+type PairingStatus string
+
+const (
+	PairingConnected PairingStatus = "CONNECTED"
+	PairingRevoked   PairingStatus = "REVOKED"
+)
+
 // User is the vault owner, keyed by CKB address.
 // Money columns are numeric(20,6) in Postgres; float64 is only the Go-side view.
 // ponytail: float64 rounds; move to shopspring/decimal if RUSD needs exact cents.
@@ -100,6 +118,51 @@ func (Transaction) TableName() string { return "transactions" }
 
 // BeforeCreate assigns a time-ordered id.
 func (t *Transaction) BeforeCreate(*gorm.DB) error { return ensureID(&t.ID) }
+
+// Topup is one invoice minted to fund a vault. The invoice is only worth money
+// once the node reports it Paid, so the row exists before the user pays and the
+// credit happens later, under a row lock, when the poller sees the payment.
+type Topup struct {
+	ID            uuid.UUID `gorm:"column:id;type:uuid;primaryKey"`
+	UserID        uuid.UUID `gorm:"column:user_id;type:uuid;not null;index"`
+	User          *User     `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
+	Amount        float64   `gorm:"column:amount;type:numeric(20,6);not null"`
+	Asset         string    `gorm:"column:asset;not null;default:RUSD"`
+	Currency      string    `gorm:"column:currency;not null"`
+	InvoiceString string    `gorm:"column:invoice_string;not null"`
+	// PaymentHash is what get_invoice is keyed on, and what stops the same
+	// invoice from crediting the vault twice.
+	PaymentHash string      `gorm:"column:payment_hash;not null;uniqueIndex"`
+	Status      TopupStatus `gorm:"column:status;not null;default:OPEN;check:status IN ('OPEN','PAID','EXPIRED','CANCELLED')"`
+	PaidAt      *time.Time  `gorm:"column:paid_at"`
+	CreatedAt   time.Time   `gorm:"column:created_at;not null;autoCreateTime"`
+}
+
+// TableName pins the table name.
+func (Topup) TableName() string { return "topups" }
+
+// BeforeCreate assigns a time-ordered id.
+func (t *Topup) BeforeCreate(*gorm.DB) error { return ensureID(&t.ID) }
+
+// PairedApp is one dApp/app session bound to a card. The pairing is a scoped
+// record, not a negotiated WebLN session: it names the domain that may charge
+// through the card token, and it dies with the card.
+type PairedApp struct {
+	ID         uuid.UUID     `gorm:"column:id;type:uuid;primaryKey"`
+	CardID     uuid.UUID     `gorm:"column:card_id;type:uuid;not null;index"`
+	Card       *FlickCard    `gorm:"foreignKey:CardID;constraint:OnDelete:CASCADE"`
+	Domain     string        `gorm:"column:domain;not null;index"`
+	PairingURI string        `gorm:"column:pairing_uri;not null"`
+	Status     PairingStatus `gorm:"column:status;not null;default:CONNECTED;check:status IN ('CONNECTED','REVOKED')"`
+	RevokedAt  *time.Time    `gorm:"column:revoked_at"`
+	CreatedAt  time.Time     `gorm:"column:created_at;not null;autoCreateTime"`
+}
+
+// TableName pins the table name.
+func (PairedApp) TableName() string { return "paired_apps" }
+
+// BeforeCreate assigns a time-ordered id.
+func (a *PairedApp) BeforeCreate(*gorm.DB) error { return ensureID(&a.ID) }
 
 // ensureID fills a zero UUID with a time-ordered v7 id, keeping index inserts local.
 func ensureID(id *uuid.UUID) error {

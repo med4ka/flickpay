@@ -23,6 +23,10 @@ type Config struct {
 	ChargePollInterval  time.Duration
 	// ChargeDefaultAmount is used only for invoices that do not carry an amount.
 	ChargeDefaultAmount float64
+	// TopupPollInterval is how often paid top-up invoices are swept into vault
+	// credit. Fiber has no push for the invoice store on a devnet, so the invoice
+	// status is polled.
+	TopupPollInterval time.Duration
 }
 
 // Load reads the environment into a Config.
@@ -35,6 +39,7 @@ func Load() Config {
 		ChargeSettleTimeout: envDuration("CHARGE_SETTLE_TIMEOUT", 8*time.Second),
 		ChargePollInterval:  envDuration("CHARGE_POLL_INTERVAL", 200*time.Millisecond),
 		ChargeDefaultAmount: envFloat("CHARGE_DEFAULT_AMOUNT", 1),
+		TopupPollInterval:   envDuration("TOPUP_POLL_INTERVAL", 5*time.Second),
 	}
 }
 

@@ -17,11 +17,13 @@ import (
 // CardService owns card lifecycle: mint, burn, list.
 type CardService struct {
 	cards *repository.Cards
+	pairs *repository.Pairs
 }
 
-// NewCardService returns a card service over the given store.
-func NewCardService(cards *repository.Cards) *CardService {
-	return &CardService{cards: cards}
+// NewCardService returns a card service over the given store. pairs may be nil
+// in tests that do not exercise burn revocation.
+func NewCardService(cards *repository.Cards, pairs *repository.Pairs) *CardService {
+	return &CardService{cards: cards, pairs: pairs}
 }
 
 // CreateCardRequest is the body of POST /api/cards.
@@ -121,6 +123,11 @@ func (s *CardService) BurnCard(ctx context.Context, id string) (*BurnedCard, *AP
 		return nil, newAPIError(http.StatusBadRequest, "ALREADY_BURNED", "card is already burned")
 	case err != nil:
 		return nil, newAPIError(http.StatusInternalServerError, "INTERNAL_ERROR", "could not burn card")
+	}
+
+	// A burned card must not leave a dApp session marked CONNECTED.
+	if s.pairs != nil {
+		_ = s.pairs.RevokePairsByCard(ctx, cardID)
 	}
 
 	return &BurnedCard{Status: string(result.Card.Status), ReclaimedAmount: result.Reclaimed}, nil

@@ -22,12 +22,14 @@ import (
 func chargeApp() *fiber.App {
 	node := fibernode.NewClient("http://127.0.0.1:1", time.Second)
 	cards := repository.NewCards(nil)
+	pairs := repository.NewPairs(nil)
 	app := fiber.New()
 	router.Register(app, router.Handlers{
 		Health: handler.NewHealth(service.NewHealth(node)),
-		Card:   handler.NewCard(service.NewCardService(cards)),
+		Card:   handler.NewCard(service.NewCardService(cards, pairs)),
 		Vault:  handler.NewVault(service.NewVaultService(cards)),
-		Topup:  handler.NewTopup(service.NewTopup(node)),
+		Pair:   handler.NewPair(service.NewPairService(pairs, cards)),
+		Topup:  handler.NewTopup(service.NewTopup(node, repository.NewTopups(nil))),
 		Charge: handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{})),
 	})
 	return app
