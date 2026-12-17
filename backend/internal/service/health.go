@@ -41,10 +41,13 @@ type ChannelView struct {
 
 // NodeHealth is the body of GET /api/health/node.
 type NodeHealth struct {
-	Status       string        `json:"status"`
-	Version      string        `json:"version"`
-	Pubkey       string        `json:"pubkey"`
-	ChainHash    string        `json:"chain_hash"`
+	Status    string `json:"status"`
+	Version   string `json:"version"`
+	Pubkey    string `json:"pubkey"`
+	ChainHash string `json:"chain_hash"`
+	// Addresses are the node's P2P URIs. On Fiber, L1 CKB enters through a
+	// channel to one of these, so the top-up panel shows them for funding.
+	Addresses    []string      `json:"addresses"`
 	PeerCount    int           `json:"peers_count"`
 	ChannelCount int           `json:"channel_count"`
 	TotalLocal   float64       `json:"total_local_balance"`
@@ -82,8 +85,12 @@ func (s *Health) NodeHealth(ctx context.Context) (*NodeHealth, *APIError) {
 		Version:   info.Version,
 		Pubkey:    info.Pubkey,
 		ChainHash: info.ChainHash,
+		Addresses: info.Addresses,
 		Channels:  make([]ChannelView, 0, len(channels)),
 		LatencyMs: int(time.Since(started).Milliseconds()),
+	}
+	if health.Addresses == nil {
+		health.Addresses = []string{}
 	}
 
 	// Channel count comes from list_channels (what is actually usable), while the
