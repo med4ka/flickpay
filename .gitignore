@@ -53,3 +53,7 @@ yarn-error.log*
 Thumbs.db
 .idea/
 .vscode/
+
+# Docs: only the README ships in the repo, the rest stay on disk
+*.md
+!README.md

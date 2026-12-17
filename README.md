@@ -103,7 +103,7 @@ direction. A payment only travels from the side that has local balance.
 
 ## Endpoints
 
-Fifteen. Full contract in [`docs/api-spec.md`](docs/api-spec.md).
+Fifteen. Every failure uses the same envelope, shown below the table.
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -168,8 +168,6 @@ npx --yes @truthixify/fiber-forge channel open trio hume cantor 120   # minimum 
 | `components/landing` | Hero, spend-cap section, cards showcase, footer |
 | `components/dashboard` | Cards, Connect, Top-Up, wallet gate, shared shell |
 | `lib/dashboard` | API client, dashboard context, ledger mapping |
-| `docs/api-spec.md` | Endpoint contract |
-| `docs/DEMO.md` | Hand-run test checklist, negative cases, troubleshooting |
 
 ## Tests
 
@@ -213,4 +211,4 @@ exactly this against a Postgres service, plus the web build.
 | A long charge answers `202 PENDING` | The branch exists in `service/charge.go`: a payment still inflight at `CHARGE_SETTLE_TIMEOUT` keeps the reservation and returns 202. Payments here settle in ~200 ms, so no run produced one. |
 | Tests run without external services | Unit and validation tests do. Repository tests need Postgres; the E2E script needs the API, Postgres and two Fiber nodes with a channel between them. |
 
-Work log: [`PROGRESS.md`](PROGRESS.md). Plan: [`PLAN.md`](PLAN.md). PRD: [`PRD-FlickPay.md`](PRD-FlickPay.md).
+Run `backend/test_e2e.ps1` for the 66-check walkthrough; it prints a PASS/FAIL line per behaviour.
