@@ -59,6 +59,16 @@ async function requestJson<T>(
   const contentType = response.headers.get("content-type") || "";
   const isJson = contentType.includes("application/json");
 
+  // A deployment without the Go API answers 404 with an HTML page for /api/*.
+  // Treating that as "reachable but broken" made the header claim the API was
+  // online while nothing worked, so a non-JSON 404 counts as unreachable.
+  if (response.status === 404 && !isJson) {
+    throw new FlickPayApiError(
+      `No API behind ${baseUrl || "/api"} (404). The dashboard needs API_URL pointing at the Go server.`,
+      { status: 404, code: "NETWORK_UNREACHABLE", isNetworkError: true }
+    );
+  }
+
   if (!response.ok) {
     if (isJson) {
       const errBody = (await response.json()) as Partial<ApiErrorEnvelope>;
