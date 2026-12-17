@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
+import { CkbNativePanel } from "@/components/dashboard/top-up/ckb-native-panel";
 import { QrInvoiceBox } from "@/components/dashboard/top-up/qr-invoice-box";
 import { SwapStepper, type TopupStage } from "@/components/dashboard/top-up/swap-stepper";
 import { TopUpTabs, type TopUpMethod } from "@/components/dashboard/top-up/topup-tabs";
@@ -89,13 +90,6 @@ export function TopUpView() {
     setErrorMsg(null);
     setInfoMsg(null);
 
-    if (activeTab === "ckb") {
-      setErrorMsg(
-        "CKB Native deposits are not wired yet: there is no endpoint that watches L1 deposits."
-      );
-      return;
-    }
-
     if (!ckbAddress.trim()) {
       setErrorMsg("Set a vault wallet first, then generate an invoice.");
       return;
@@ -148,21 +142,15 @@ export function TopUpView() {
   };
 
   const networkTitle =
-    activeTab === "lightning"
-      ? "Bitcoin Lightning (CCH)"
-      : activeTab === "rusd"
-        ? "Fiber invoice (Fibd)"
-        : "CKB Native deposit";
+    activeTab === "lightning" ? "Bitcoin Lightning (CCH)" : "Fiber invoice (Fibd)";
 
   const buttonLabel =
     activeTab === "lightning"
       ? "Generate Lightning invoice"
-      : activeTab === "rusd"
-        ? "Generate Fiber invoice"
-        : "CKB Native — not available";
+      : "Generate Fiber invoice";
 
   const stage = stageFor(railTopup);
-  const canGenerate = Boolean(ckbAddress) && activeTab !== "ckb";
+  const canGenerate = Boolean(ckbAddress);
 
   return (
     <div className="space-y-6">
@@ -181,103 +169,97 @@ export function TopUpView() {
         )}
       </div>
 
-      <section className="dashboard-panel rounded-2xl p-5 sm:p-6">
-        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-center">
-          <form
-            onSubmit={handleGenerate}
-            className="space-y-3.5 lg:border-r lg:border-white/[0.08] lg:pr-8"
-          >
-            <div className="flex items-center justify-between">
+      {activeTab === "ckb" ? (
+        <CkbNativePanel
+          nodeHealth={nodeHealth}
+          backendStatus={backendStatus}
+          onRefresh={refreshNodeHealth}
+        />
+      ) : (
+        <section className="dashboard-panel rounded-2xl p-5 sm:p-6">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] lg:items-center">
+            <form
+              onSubmit={handleGenerate}
+              className="space-y-3.5 lg:border-r lg:border-white/[0.08] lg:pr-8"
+            >
               <label
                 htmlFor="topup-amount-input"
-                className="text-[13.5px] font-medium text-[#CBD5E1]"
+                className="block text-[13.5px] font-medium text-[#CBD5E1]"
               >
                 Top-up amount
               </label>
-              {activeTab === "ckb" && (
-                <span className="rounded bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-                  Not available
+
+              <div className="relative flex items-center">
+                <input
+                  id="topup-amount-input"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  disabled={!canGenerate}
+                  value={amountInput}
+                  onChange={(e) => setAmountInput(e.target.value)}
+                  placeholder="50.00"
+                  className="w-full rounded-xl border border-white/[0.14] bg-[#0B0D12]/90 py-3 pr-20 pl-4 text-[20px] font-bold text-white tabular-nums placeholder:text-slate-600 focus:border-[#F6C958]/60 focus:outline-none disabled:opacity-50"
+                />
+                <span className="pointer-events-none absolute right-4 text-[16px] font-bold text-white">
+                  RUSD
                 </span>
+              </div>
+
+              <p className="text-[12.5px] text-[#9BA5B9] tabular-nums">
+                {activeTab === "lightning"
+                  ? "The Lightning invoice is created through CCH; it needs a node with an LND backend."
+                  : "Fiber invoice (currency: Fibd) via POST /api/topup/rusd."}
+              </p>
+
+              {!ckbAddress && (
+                <p className="rounded-lg border border-[#F6C958]/25 bg-[#F6C958]/5 px-3 py-2 text-[12.5px] text-[#F6C958]">
+                  Set a vault wallet above to mint an invoice for it.
+                </p>
+              )}
+
+              {errorMsg && (
+                <p className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
+                  {errorMsg}
+                </p>
+              )}
+
+              {infoMsg && (
+                <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[12.5px] text-emerald-200">
+                  {infoMsg}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={loading || !canGenerate}
+                className="w-full rounded-xl bg-white py-3 text-[14.5px] font-semibold text-[#0B0D12] shadow-[0_2px_18px_rgba(255,255,255,0.12)] transition-all hover:bg-slate-100 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {loading ? "Generating…" : buttonLabel}
+              </button>
+            </form>
+
+            <div className="lg:pl-2">
+              <QrInvoiceBox
+                title={networkTitle}
+                invoiceString={railTopup?.invoice_string ?? null}
+              />
+              {railTopup && (
+                <p className="mt-3 font-mono text-[11.5px] text-[#7E89A0]">
+                  {railTopup.amount.toFixed(2)} {railTopup.asset} ·{" "}
+                  <span className={statusTone(railTopup.status)}>
+                    {railTopup.status}
+                  </span>
+                </p>
               )}
             </div>
-
-            <div className="relative flex items-center">
-              <input
-                id="topup-amount-input"
-                type="number"
-                step="0.01"
-                min="0.01"
-                disabled={!canGenerate}
-                value={amountInput}
-                onChange={(e) => setAmountInput(e.target.value)}
-                placeholder="50.00"
-                className="w-full rounded-xl border border-white/[0.14] bg-[#0B0D12]/90 py-3 pr-20 pl-4 text-[20px] font-bold text-white tabular-nums placeholder:text-slate-600 focus:border-[#F6C958]/60 focus:outline-none disabled:opacity-50"
-              />
-              <span className="pointer-events-none absolute right-4 text-[16px] font-bold text-white">
-                {activeTab === "ckb" ? "CKB" : "RUSD"}
-              </span>
-            </div>
-
-            <p className="text-[12.5px] text-[#9BA5B9] tabular-nums">
-              {activeTab === "lightning"
-                ? "The Lightning invoice is created through CCH; it needs a node with an LND backend."
-                : activeTab === "rusd"
-                  ? "Fiber invoice (currency: Fibd) via POST /api/topup/rusd."
-                  : "Depositing L1 CKB directly is not implemented in this API yet."}
-            </p>
-
-            {!ckbAddress && (
-              <p className="rounded-lg border border-[#F6C958]/25 bg-[#F6C958]/5 px-3 py-2 text-[12.5px] text-[#F6C958]">
-                Set a vault wallet above to mint an invoice for it.
-              </p>
-            )}
-
-            {errorMsg && (
-              <p className="rounded-lg border border-red-500/35 bg-red-500/10 px-3 py-2 text-[12.5px] text-red-300">
-                {errorMsg}
-              </p>
-            )}
-
-            {infoMsg && (
-              <p className="rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-[12.5px] text-emerald-200">
-                {infoMsg}
-              </p>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading || !canGenerate}
-              className="w-full rounded-xl bg-white py-3 text-[14.5px] font-semibold text-[#0B0D12] shadow-[0_2px_18px_rgba(255,255,255,0.12)] transition-all hover:bg-slate-100 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {loading ? "Generating…" : buttonLabel}
-            </button>
-          </form>
-
-          <div className="lg:pl-2">
-            <QrInvoiceBox
-              title={networkTitle}
-              invoiceString={railTopup?.invoice_string ?? null}
-              unavailableText={
-                activeTab === "ckb"
-                  ? "CKB Native deposits are not supported by the backend. Use RUSD Direct or BTC Lightning."
-                  : undefined
-              }
-            />
-            {railTopup && (
-              <p className="mt-3 font-mono text-[11.5px] text-[#7E89A0]">
-                {railTopup.amount.toFixed(2)} {railTopup.asset} ·{" "}
-                <span className={statusTone(railTopup.status)}>
-                  {railTopup.status}
-                </span>
-              </p>
-            )}
           </div>
-        </div>
 
-        <div className="mt-6">
-          <SwapStepper method={activeTab} stage={stage} />
-        </div>
-      </section>
+          <div className="mt-6">
+            <SwapStepper method={activeTab} stage={stage} />
+          </div>
+        </section>
+      )}
 
       {nodeHealthError && backendStatus === "online" && (
         <p className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-[12.5px] text-amber-200">

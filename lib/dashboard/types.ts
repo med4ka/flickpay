@@ -62,6 +62,7 @@ export interface NodeHealthResponse {
   version: string;
   pubkey: string;
   chain_hash: string;
+  addresses: string[];
   peers_count: number;
   channel_count: number;
   total_local_balance: number;

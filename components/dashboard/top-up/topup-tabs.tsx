@@ -19,7 +19,7 @@ const TABS: {
   badge?: string;
 }[] = [
   { id: "lightning", label: "BTC Lightning (CCH)" },
-  { id: "ckb", label: "CKB Native", badge: "Soon" },
+  { id: "ckb", label: "CKB Native" },
   { id: "rusd", label: "RUSD Direct" },
 ];
 
