@@ -100,7 +100,7 @@ Response 200:
 }
 ```
 
-`channel_count` comes from `list_channels`; `peers_count` comes from `node_info`. `capacity` is `local_balance + remote_balance` and is display only. `addresses` are the node's dialable P2P URIs; the CKB Native panel shows them because L1 CKB enters a Fiber node through a channel, not through a vault address.
+`channel_count` comes from `list_channels` (ready channels only); `pending_channels` lists openings that have not reached `ChannelReady` and were started by this node, so the dashboard can offer `Abandon`. `peers_count` comes from `node_info`. `capacity` is `local_balance + remote_balance` and is display only. `addresses` are the node's dialable P2P URIs; the CKB Native panel shows them because L1 CKB enters a Fiber node through a channel, not through a vault address.
 
 Errors: 503 `NODE_UNREACHABLE`, 502 `NODE_ERROR`.
 
@@ -403,7 +403,8 @@ The invoice amount always comes from the node, never from the client. An invoice
 | Method | Path | Auth | Success |
 |---|---|---|---|
 | GET | `/api/health` | none | 200 node_info |
-| GET | `/api/health/node` | none | 200 node + channels |
+| GET | /api/health/node | none | 200 node + channels + peers |
+| POST | /api/channels/:id/abandon | none | 200 dropped channel |
 | POST | `/api/cards` | none | 201 card_id + api_key |
 | GET | `/api/cards?ckb_address=` | none | 200 card list |
 | POST | `/api/cards/:id/burn` | none | 200 status + reclaimed_amount |

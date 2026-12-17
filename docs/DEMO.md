@@ -127,30 +127,41 @@ background sweep is set to a long interval.
 | `BURN_RECLAIM` row in the ledger feed | Cards |
 | every pairing on that card reads `Revoked` | Connect |
 
-## 6. CKB Native (channel funding)
+## 6. CKB Native (channel liquidity)
 
-This tab is not a deposit address, because on Fiber L1 CKB funds a **payment
-channel** rather than a user balance. It shows the node pubkey, its peer URIs and
-the live channel table.
+This tab is not a deposit form: on Fiber, L1 CKB funds a **payment channel** with
+the node, and the node's local balance is what pays invoices. Funding is an
+operator action (`fnn` signs the L1 transaction with its own key), so the
+dashboard shows the target and the live channel table.
 
 1. Open **Top-Up** → `CKB Native`. Expect `Node pubkey`, at least one `Peer URI`,
-   and a channel table with `State ChannelReady`.
-2. Add capacity on L1 and watch it appear:
+   and a channel table.
+2. Add capacity on L1 and let the dev chain mine it:
 
 ```powershell
-npx --yes @truthixify/fiber-forge channel open trio hume cantor 100
+npx --yes @truthixify/fiber-forge channel open trio hume cantor 120
 ```
 
+   The minimum is 99 CKB; anything smaller is rejected by the node with
+   `The funding amount should be greater than or equal to 9900000000`.
 3. Press `Refresh channels`.
 
 | expect | why |
 |---|---|
-| one more row, `ChannelReady`, `Local` grows by ~100 | the open L1 channel is now this node's spendable balance |
+| one more row, `ChannelReady`, `Local` grows by ~120 | the L1 channel is now this node's spendable balance |
 | header node pill channel count increases | it reads `node_info` |
 
-Open a channel in the other direction (`trio cantor hume`) and the new row shows
-`Local 0.00` with a large `Remote`: only the funding side can spend.
+A channel only becomes `ChannelReady` once both sides accept and the funding
+transaction is **mined**. On this devnet the CKB dev chain does not produce blocks
+by itself — its tip stays at the same height — so a channel opened straight from
+the API stays at `NegotiatingFunding`. That is why the dashboard does not offer a
+"deposit" button: it would strand channels. If you do end up with one, each
+non-ready row has an **Abandon** button (`POST /api/channels/:id/abandon`) that
+drops it without restarting the network.
 
+Direction matters: open the channel from the side that should pay. A row opened
+by the peer shows `Local 0.00` and a large `Remote`, which means the peer can
+spend toward this node, not the other way round.
 ## 7. Negative cases
 
 | action | expect |

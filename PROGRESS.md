@@ -288,3 +288,17 @@
   - `fiber-forge channel open trio cantor spinoza 120` -> `channel_count` 2 -> 3 dan local balance node naik; catatan: minimum funding 99 CKB (`The funding amount should be greater than or equal to 9900000000`).
 - **Verifikasi**: `gofmt`/`go build`/`go test ./...` hijau, `npm run lint`, `npx tsc --noEmit`, `npm run build`, dan pengecekan browser pada build produksi.
 - **Skipped**: auto-refresh channel (tombol manual + poll 5s pada health sudah cukup), deposit L1 yang mengkredit vault (tidak sesuai model Fiber).
+
+## B13 - CKB Native: Tanpa Tombol "Deposit", Plus Abandon (SELESAI)
+- **Temuan**: `open_channel` dari API memang membuat channel di kedua sisi, tapi channel berhenti di `NegotiatingFunding`. Bukti: tip CKB dev chain tidak naik (`798 -> 798` dalam 10 detik) dan channel yang sama juga `NegotiatingFunding` di node peer dengan local `0x0`. Funding tx tidak pernah terkonfirmasi, jadi channel tidak mungkin `ChannelReady`. Perintah `fiber-forge channel open` bisa karena CLI itu yang mengurus sisi peer + mining.
+- **Keputusan**: tombol "Open channel with X CKB" **dihapus** dari UI. Endpoint `POST /api/channels/open` beserta `fibernode.OpenChannel` juga dihapus supaya tidak meninggalkan aksi yang bisa membuntungkan channel. Yang tetap ada: `POST /api/channels/:id/abandon` untuk membersihkan channel nyangkut.
+- **File disentuh**:
+  - `backend/internal/fibernode/client.go` - hapus `OpenChannel`, tambah `AbandonChannel`.
+  - `backend/internal/service/channel.go` - hanya `Abandon` (validasi id `0x`), `Open` dihapus.
+  - `backend/internal/handler/channel.go`, `internal/router/router.go` - hanya route abandon.
+  - `backend/internal/service/channel_test.go` (3 test), `internal/handler/channel_test.go` (2 test) - abandon sukses/validasi/error node.
+  - `components/dashboard/top-up/ckb-native-panel.tsx` - panel informatif: pubkey, peer URI, tabel channel, tombol `Abandon` per baris yang belum ready, plus penjelasan dev chain harus mining.
+  - `lib/dashboard/api-client.ts` - hapus `openChannelApi`, tambah `abandonChannelApi`.
+  - `docs/DEMO.md` bab 6, `README.md` honesty table.
+- **Verifikasi**: `gofmt`/`go build`/`go vet`/`go test ./...` hijau; `tsc`/`lint`/`build` (menyusul setelah ini); perilaku node: 5 channel `NegotiatingFunding` berhasil di-abandon dan `channel_count` kembali 2.
+- **Skipped**: mining otomatis untuk dev chain, deposit CKB L1 yang mengkredit vault (tidak sesuai model Fiber).- **Tambahan (setelah uji UI)**: `list_channels` default menyembunyikan channel yang belum ready, jadi tombol Abandon tidak pernah tampil. `GET /api/health/node` sekarang juga mengembalikan `pending_channels` (via `list_channels {only_pending:true}`) dan menyaring state `Closed`, sehingga baris yang benar-benar masih dinegosiasikan tampil dan bisa di-Abandon dari UI.
