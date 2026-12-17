@@ -52,16 +52,19 @@ func Register(app *fiber.App, h Handlers) {
 	api.Get("/topup/status", h.Topup.Status)
 	api.Post("/topup/lightning", h.Topup.Lightning)
 
+	api.Post("/channels/:id/abandon", h.Channel.Abandon)
+
 	api.Post("/v1/charge", h.Charge.Create)
 }
 
 // Handlers groups every handler Register mounts, so adding a route does not
 // change the signature for every caller.
 type Handlers struct {
-	Health *handler.Health
-	Card   *handler.Card
-	Vault  *handler.Vault
-	Pair   *handler.Pair
-	Topup  *handler.Topup
-	Charge *handler.Charge
+	Health  *handler.Health
+	Card    *handler.Card
+	Vault   *handler.Vault
+	Pair    *handler.Pair
+	Channel *handler.Channel
+	Topup   *handler.Topup
+	Charge  *handler.Charge
 }

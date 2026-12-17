@@ -21,6 +21,8 @@ const (
 	methodSendPayment  = "send_payment"
 	methodGetPayment   = "get_payment"
 	methodGetInvoice   = "get_invoice"
+	methodListPeers    = "list_peers"
+	methodAbandonChan  = "abandon_channel"
 	methodReceiveBTC   = "receive_btc"
 	requestID          = 1
 	maxBodyBytes       = 1 << 20
@@ -265,6 +267,25 @@ func (c *Client) ListChannels(ctx context.Context) ([]Channel, *RPCError, error)
 	return env.Result.Channels, nil, nil
 }
 
+// ListPendingChannels returns channels still opening (negotiating, funding,
+// awaiting ready). list_channels hides these by default, and the dashboard shows
+// them so a stuck opening can be abandoned instead of silently disappearing.
+func (c *Client) ListPendingChannels(ctx context.Context) ([]Channel, *RPCError, error) {
+	raw, rpcErr, err := c.Call(ctx, methodListChannels, []any{map[string]any{"only_pending": true}})
+	if err != nil || rpcErr != nil {
+		return nil, rpcErr, err
+	}
+	var env struct {
+		Result struct {
+			Channels []Channel `json:"channels"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, nil, fmt.Errorf("decode fiber node result: %w", err)
+	}
+	return env.Result.Channels, nil, nil
+}
+
 // NewInvoice mints an invoice on this node and returns its payment request.
 func (c *Client) NewInvoice(ctx context.Context, p NewInvoiceParams) (*NewInvoiceResult, *RPCError, error) {
 	params := map[string]any{
@@ -310,6 +331,40 @@ func (c *Client) GetPayment(ctx context.Context, paymentHash string) (*Payment, 
 // the only trustworthy signal.
 func (c *Client) GetInvoice(ctx context.Context, paymentHash string) (*InvoiceState, *RPCError, error) {
 	return decodeResult[InvoiceState](c.Call(ctx, methodGetInvoice, []any{map[string]string{"payment_hash": paymentHash}}))
+}
+
+// Peer is one connected peer reported by list_peers.
+type Peer struct {
+	Pubkey  string `json:"pubkey"`
+	Address string `json:"address"`
+}
+
+// ListPeers returns the peers this node is currently connected to. Opening a
+// channel requires one of them, because the node cannot dial an unknown address.
+func (c *Client) ListPeers(ctx context.Context) ([]Peer, *RPCError, error) {
+	raw, rpcErr, err := c.Call(ctx, methodListPeers, []any{map[string]any{}})
+	if err != nil || rpcErr != nil {
+		return nil, rpcErr, err
+	}
+	var env struct {
+		Result struct {
+			Peers []Peer `json:"peers"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &env); err != nil {
+		return nil, nil, fmt.Errorf("decode fiber node result: %w", err)
+	}
+	return env.Result.Peers, nil, nil
+}
+
+// AbandonChannel drops a channel that never reached Ready, which is how a
+// devnet cleans up an opening whose funding transaction never confirmed.
+func (c *Client) AbandonChannel(ctx context.Context, channelID string) *RPCError {
+	_, rpcErr, err := c.Call(ctx, methodAbandonChan, []any{map[string]string{"channel_id": channelID}})
+	if err != nil {
+		return &RPCError{Code: -32000, Message: err.Error()}
+	}
+	return rpcErr
 }
 
 // ReceiveBTC opens a CCH order that swaps an incoming BTC Lightning payment into

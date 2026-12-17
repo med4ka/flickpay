@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/med4ka/flickpay/backend/internal/fibernode"
@@ -30,13 +31,22 @@ func (h *Health) NodeInfo(ctx context.Context) (json.RawMessage, *fibernode.RPCE
 
 // ChannelView is one channel with balances already converted to whole units.
 type ChannelView struct {
-	ChannelID     string  `json:"channel_id"`
-	PeerPubkey    string  `json:"peer_pubkey"`
-	State         string  `json:"state"`
-	Enabled       bool    `json:"enabled"`
+	ChannelID  string `json:"channel_id"`
+	PeerPubkey string `json:"peer_pubkey"`
+	State      string `json:"state"`
+	Enabled    bool   `json:"enabled"`
+	// IsAcceptor marks a channel the peer opened. Only the opener can abandon a
+	// pending channel, so the dashboard hides the other direction.
+	IsAcceptor    bool    `json:"is_acceptor"`
 	LocalBalance  float64 `json:"local_balance"`
 	RemoteBalance float64 `json:"remote_balance"`
 	Capacity      float64 `json:"capacity"`
+}
+
+// PeerView is one connected peer from list_peers.
+type PeerView struct {
+	Pubkey  string `json:"pubkey"`
+	Address string `json:"address"`
 }
 
 // NodeHealth is the body of GET /api/health/node.
@@ -53,7 +63,11 @@ type NodeHealth struct {
 	TotalLocal   float64       `json:"total_local_balance"`
 	TotalRemote  float64       `json:"total_remote_balance"`
 	Channels     []ChannelView `json:"channels"`
-	LatencyMs    int           `json:"latency_ms"`
+	// PendingChannels are openings that have not reached ChannelReady. They are
+	// listed separately because list_channels hides them by default.
+	PendingChannels []ChannelView `json:"pending_channels"`
+	Peers           []PeerView    `json:"peers"`
+	LatencyMs       int           `json:"latency_ms"`
 }
 
 // NodeHealth queries node_info and list_channels and merges them into one view.
@@ -81,16 +95,50 @@ func (s *Health) NodeHealth(ctx context.Context) (*NodeHealth, *APIError) {
 	}
 
 	health := &NodeHealth{
-		Status:    "OK",
-		Version:   info.Version,
-		Pubkey:    info.Pubkey,
-		ChainHash: info.ChainHash,
-		Addresses: info.Addresses,
-		Channels:  make([]ChannelView, 0, len(channels)),
-		LatencyMs: int(time.Since(started).Milliseconds()),
+		Status:          "OK",
+		Version:         info.Version,
+		Pubkey:          info.Pubkey,
+		ChainHash:       info.ChainHash,
+		Addresses:       info.Addresses,
+		Channels:        make([]ChannelView, 0, len(channels)),
+		PendingChannels: []ChannelView{},
+		Peers:           []PeerView{},
+		LatencyMs:       int(time.Since(started).Milliseconds()),
 	}
 	if health.Addresses == nil {
 		health.Addresses = []string{}
+	}
+
+	// Peers are informational: opening a channel needs one, and a node without
+	// the peer module would otherwise take the whole health check down.
+	if peers, peersErr, listErr := s.node.ListPeers(ctx); listErr == nil && peersErr == nil {
+		for _, peer := range peers {
+			health.Peers = append(health.Peers, PeerView{Pubkey: peer.Pubkey, Address: peer.Address})
+		}
+	}
+
+	// Openings still in negotiation are invisible to the default list_channels, so
+	// ask for them explicitly: they are the ones a devnet needs to clean up.
+	if pending, pendingErr, listErr := s.node.ListPendingChannels(ctx); listErr == nil && pendingErr == nil {
+		for _, ch := range pending {
+			// only_pending also reports failed openings that already closed, and
+			// channels the peer opened (only the opener can abandon those).
+			if strings.EqualFold(ch.State.StateName, "Closed") || ch.IsAcceptor {
+				continue
+			}
+			local, _ := ch.LocalUnits()
+			remote, _ := ch.RemoteUnits()
+			health.PendingChannels = append(health.PendingChannels, ChannelView{
+				ChannelID:     ch.ChannelID,
+				PeerPubkey:    ch.Pubkey,
+				State:         ch.State.StateName,
+				Enabled:       ch.Enabled,
+				IsAcceptor:    ch.IsAcceptor,
+				LocalBalance:  local,
+				RemoteBalance: remote,
+				Capacity:      local + remote,
+			})
+		}
 	}
 
 	// Channel count comes from list_channels (what is actually usable), while the
