@@ -29,7 +29,7 @@ func (h *Health) Check(c fiber.Ctx) error {
 	}
 }
 
-// Node returns node_info merged with list_channels capacity.
+// Node returns node_info merged with channels, pending openings and peers.
 func (h *Health) Node(c fiber.Ctx) error {
 	node, apiErr := h.health.NodeHealth(c.Context())
 	if apiErr != nil {
