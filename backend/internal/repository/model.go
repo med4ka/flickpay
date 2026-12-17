@@ -123,13 +123,15 @@ func (t *Transaction) BeforeCreate(*gorm.DB) error { return ensureID(&t.ID) }
 // once the node reports it Paid, so the row exists before the user pays and the
 // credit happens later, under a row lock, when the poller sees the payment.
 type Topup struct {
-	ID            uuid.UUID `gorm:"column:id;type:uuid;primaryKey"`
-	UserID        uuid.UUID `gorm:"column:user_id;type:uuid;not null;index"`
-	User          *User     `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
-	Amount        float64   `gorm:"column:amount;type:numeric(20,6);not null"`
-	Asset         string    `gorm:"column:asset;not null;default:RUSD"`
-	Currency      string    `gorm:"column:currency;not null"`
-	InvoiceString string    `gorm:"column:invoice_string;not null"`
+	ID       uuid.UUID `gorm:"column:id;type:uuid;primaryKey"`
+	UserID   uuid.UUID `gorm:"column:user_id;type:uuid;not null;index"`
+	User     *User     `gorm:"foreignKey:UserID;constraint:OnDelete:CASCADE"`
+	Amount   float64   `gorm:"column:amount;type:numeric(20,6);not null"`
+	Asset    string    `gorm:"column:asset;not null;default:RUSD"`
+	Currency string    `gorm:"column:currency;not null"`
+	// Source is the rail the user picked: rusd or lightning.
+	Source        string `gorm:"column:source;not null;default:rusd"`
+	InvoiceString string `gorm:"column:invoice_string;not null"`
 	// PaymentHash is what get_invoice is keyed on, and what stops the same
 	// invoice from crediting the vault twice.
 	PaymentHash string      `gorm:"column:payment_hash;not null;uniqueIndex"`

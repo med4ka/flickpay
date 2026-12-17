@@ -22,6 +22,7 @@ type CreateTopupParams struct {
 	CKBAddress    string
 	Amount        float64
 	Currency      string
+	Source        string
 	InvoiceString string
 	PaymentHash   string
 }
@@ -44,6 +45,7 @@ func (r *Topups) CreateTopup(ctx context.Context, p CreateTopupParams) (*Topup, 
 			Amount:        p.Amount,
 			Asset:         AssetRUSD,
 			Currency:      p.Currency,
+			Source:        p.Source,
 			InvoiceString: p.InvoiceString,
 			PaymentHash:   p.PaymentHash,
 			Status:        TopupStatusOpen,

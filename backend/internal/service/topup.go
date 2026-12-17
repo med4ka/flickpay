@@ -44,6 +44,7 @@ type InvoiceResult struct {
 	Amount        float64 `json:"amount"`
 	Asset         string  `json:"asset"`
 	Currency      string  `json:"currency"`
+	Source        string  `json:"source"`
 	Status        string  `json:"status"`
 	CreatedAt     string  `json:"created_at"`
 }
@@ -54,6 +55,7 @@ type TopupView struct {
 	Amount        float64 `json:"amount"`
 	Asset         string  `json:"asset"`
 	Currency      string  `json:"currency"`
+	Source        string  `json:"source"`
 	InvoiceString string  `json:"invoice_string"`
 	PaymentHash   string  `json:"payment_hash"`
 	Status        string  `json:"status"`
@@ -87,7 +89,7 @@ func (s *Topup) CreateRUSDInvoice(ctx context.Context, req RUSDRequest) (*Invoic
 		return nil, newAPIError(http.StatusBadGateway, "NODE_ERROR", "node returned an empty invoice")
 	}
 
-	return s.record(ctx, address, req.Amount, invoice.InvoiceAddress, invoice.Invoice.Data.PaymentHash)
+	return s.record(ctx, address, req.Amount, invoice.InvoiceAddress, invoice.Invoice.Data.PaymentHash, "rusd")
 }
 
 // LightningRequest is the body of POST /api/topup/lightning.
@@ -138,12 +140,12 @@ func (s *Topup) CreateLightningInvoice(ctx context.Context, req LightningRequest
 	if paymentHash == "" {
 		paymentHash = fiberInvoice.Invoice.Data.PaymentHash
 	}
-	return s.record(ctx, address, req.Amount, order.IncomingInvoice.Invoice, paymentHash)
+	return s.record(ctx, address, req.Amount, order.IncomingInvoice.Invoice, paymentHash, "lightning")
 }
 
 // record stores the minted invoice. A node that reports no payment hash cannot be
 // polled, so that case is a node error rather than a silent zero-value row.
-func (s *Topup) record(ctx context.Context, address string, amount float64, invoiceString, paymentHash string) (*InvoiceResult, *APIError) {
+func (s *Topup) record(ctx context.Context, address string, amount float64, invoiceString, paymentHash, source string) (*InvoiceResult, *APIError) {
 	if paymentHash == "" {
 		return nil, newAPIError(http.StatusBadGateway, "NODE_ERROR", "node returned an invoice without a payment hash")
 	}
@@ -152,6 +154,7 @@ func (s *Topup) record(ctx context.Context, address string, amount float64, invo
 		CKBAddress:    address,
 		Amount:        amount,
 		Currency:      TopupCurrency,
+		Source:        source,
 		InvoiceString: invoiceString,
 		PaymentHash:   paymentHash,
 	})
@@ -166,6 +169,7 @@ func (s *Topup) record(ctx context.Context, address string, amount float64, invo
 		Amount:        topup.Amount,
 		Asset:         topup.Asset,
 		Currency:      topup.Currency,
+		Source:        topup.Source,
 		Status:        string(topup.Status),
 		CreatedAt:     topup.CreatedAt.UTC().Format(time.RFC3339),
 	}, nil
@@ -195,6 +199,7 @@ func (s *Topup) ListTopups(ctx context.Context, ckbAddress string) ([]TopupView,
 			Amount:        row.Amount,
 			Asset:         row.Asset,
 			Currency:      row.Currency,
+			Source:        row.Source,
 			InvoiceString: row.InvoiceString,
 			PaymentHash:   row.PaymentHash,
 			Status:        string(row.Status),
@@ -231,6 +236,7 @@ func (s *Topup) TopupStatus(ctx context.Context, paymentHash string) (*TopupView
 		Amount:        row.Amount,
 		Asset:         row.Asset,
 		Currency:      row.Currency,
+		Source:        row.Source,
 		InvoiceString: row.InvoiceString,
 		PaymentHash:   row.PaymentHash,
 		Status:        string(row.Status),

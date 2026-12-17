@@ -31,6 +31,7 @@ services:
       CHARGE_SETTLE_TIMEOUT: 8s
       CHARGE_POLL_INTERVAL: 200ms
       CHARGE_DEFAULT_AMOUNT: "1"
+      TOPUP_POLL_INTERVAL: 5s
     ports:
       - "8099:8099"
     depends_on:
