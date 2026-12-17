@@ -80,6 +80,7 @@ Response 200:
   "version": "0.9.0-rc7",
   "pubkey": "039db8f1...",
   "chain_hash": "0xeac93bcf...",
+  "addresses": ["/ip4/172.18.0.4/tcp/8228/p2p/12D3Koo..."],
   "peers_count": 1,
   "channel_count": 1,
   "total_local_balance": 894.24975,
@@ -99,7 +100,7 @@ Response 200:
 }
 ```
 
-`channel_count` comes from `list_channels`; `peers_count` comes from `node_info`. `capacity` is `local_balance + remote_balance` and is display only.
+`channel_count` comes from `list_channels`; `peers_count` comes from `node_info`. `capacity` is `local_balance + remote_balance` and is display only. `addresses` are the node's dialable P2P URIs; the CKB Native panel shows them because L1 CKB enters a Fiber node through a channel, not through a vault address.
 
 Errors: 503 `NODE_UNREACHABLE`, 502 `NODE_ERROR`.
 

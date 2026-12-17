@@ -270,3 +270,21 @@
   - Top-Up: input aktif, invoice `fibd1...` berhasil dibuat;
   - tidak ada error konsol/pageerror di keempat halaman; HTML kelima route bersih dari teks Indonesia.
 - **Skipped**: wallet connector CCC (alamat masih diketik), `get_cch_order`, deposit CKB native.
+
+## B12 - CKB Native Jadi Nyata (Funding Channel, Bukan "Soon") (SELESAI)
+- **Status**: Selesai & diuji pada build produksi + devnet Fiber nyata.
+- **Keputusan**: tab CKB Native **bukan** deposit L1 ke saldo vault, karena di Fiber CKB masuk lewat **channel**. PRD 3 (Menu 3, Tab 2) memang menyebut "Fiber node peer URI to deposit CKB and fund/rebalance channel liquidity", jadi tab itu menampilkan pubkey node, peer URI, dan tabel channel hidup — bukan mock dan bukan badge "Soon".
+- **File disentuh**:
+  - `backend/internal/service/health.go` - `GET /api/health/node` kini menyertakan `addresses` (peer URI dari `node_info`).
+  - `lib/dashboard/types.ts` - `NodeHealthResponse.addresses`.
+  - `components/dashboard/top-up/ckb-native-panel.tsx` (baru) - pubkey + peer URI (copy), tabel channel (peer, state, local, remote), langkah membuka channel, tombol `Refresh channels`.
+  - `components/dashboard/top-up/topup-tabs.tsx` - badge "Soon" dihapus.
+  - `components/dashboard/top-up/topup-view.tsx` - tab CKB merender panel funding (form invoice hanya untuk RUSD/Lightning), stepper tidak ditampilkan di tab itu.
+  - `docs/DEMO.md` (baru) - prosedur uji manual lengkap + kasus negatif + troubleshooting.
+  - `docs/api-spec.md`, `README.md`.
+- **Bukti live**:
+  - `GET /api/health/node` -> `channel_count=3`, `addresses=2`.
+  - Tab CKB Native: heading tampil, 3 baris channel (termasuk satu `NegotiatingFunding` setelah channel baru dibuka), peer URI tampil, tombol Refresh benar-benar memicu request `/api/health/node`, tanpa error konsol.
+  - `fiber-forge channel open trio cantor spinoza 120` -> `channel_count` 2 -> 3 dan local balance node naik; catatan: minimum funding 99 CKB (`The funding amount should be greater than or equal to 9900000000`).
+- **Verifikasi**: `gofmt`/`go build`/`go test ./...` hijau, `npm run lint`, `npx tsc --noEmit`, `npm run build`, dan pengecekan browser pada build produksi.
+- **Skipped**: auto-refresh channel (tombol manual + poll 5s pada health sudah cukup), deposit L1 yang mengkredit vault (tidak sesuai model Fiber).

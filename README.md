@@ -110,7 +110,7 @@ Pages:
 | `/` | Landing page: positioning, spend-cap explainer, live testnet badge |
 | `/dashboard` | Cards: vault balance, card grid with spend progress, create and burn |
 | `/dashboard/connect` | dApp pairing (real rows) and the agent API panel with a live charge tester |
-| `/dashboard/top-up` | Fiber invoice with a scannable QR, invoice history with node status, channel health |
+| `/dashboard/top-up` | Fiber invoice with a scannable QR, invoice history with node status, CKB Native channel funding, channel health |
 
 `/app` redirects to `/dashboard` because the PRD names the dashboard that way.
 
@@ -311,7 +311,7 @@ What the build does, and where the seams are.
 | Burning a card kills its pairings | Yes: `paired_apps` rows for the card become `REVOKED` inside the burn flow. |
 | The settlement feed is a live stream | It is not a WebSocket/SSE push. The dashboard re-reads `GET /api/vault` every 5 seconds, and that response merges charge, burn and settled top-up rows, so the feed is real data with up to one interval of delay. |
 | The QR is scannable | Yes, verified by decoding the rendered code back to the invoice string. The QR comes from `qrcode.react`; the hand-rolled encoder this repo started with produced codes no decoder accepted. |
-| CKB Native top-up works | The tab is present and disabled with a "Coming Soon" badge. No backend endpoint accepts an L1 CKB deposit. |
+| CKB Native credits your vault | It does not, and it should not: on Fiber, L1 CKB funds a payment channel with the node, not a user balance. The CKB Native tab shows the node pubkey, its peer URIs and the live channel table so you can open a channel and watch local capacity change. Vault credit still comes from top-up invoices. |
 | Card creation requires a wallet signature | It does not. The dashboard asks for a CKB address string; the PRD's CCC wallet signature on `POST /api/cards` is not enforced. |
 | Tests run without external services | Unit tests do. Repository tests and one top-up handler test need PostgreSQL (`TEST_DATABASE_URL`), and the E2E script needs a running API, PostgreSQL, and two Fiber nodes with a channel between them. |
 | Amounts are exact | Columns are `numeric(20,6)`, but values move through `float64` in Go. Cap arithmetic runs on integer millionths; display values can still round. `backend/internal/repository/model.go` marks this with a `ponytail:` comment. |
