@@ -3,6 +3,8 @@ package config
 
 import (
 	"fmt"
+	"log"
+	"os"
 	"time"
 
 	"gorm.io/driver/postgres"
@@ -19,9 +21,17 @@ const (
 
 // ConnectDatabase opens a GORM handle against DATABASE_URL and bounds the pool.
 func ConnectDatabase(dsn string) (*gorm.DB, error) {
-	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Warn),
+	// Warn-level logs only. IgnoreRecordNotFoundError keeps the expected
+	// "wallet has no row yet" lookups out of the log, so a red line in the
+	// console means a real failure instead of a routine miss.
+	gormLogger := logger.New(log.New(os.Stdout, "", log.LstdFlags), logger.Config{
+		SlowThreshold:             400 * time.Millisecond,
+		LogLevel:                  logger.Warn,
+		IgnoreRecordNotFoundError: true,
+		Colorful:                  false,
 	})
+
+	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{Logger: gormLogger})
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
