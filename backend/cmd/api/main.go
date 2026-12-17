@@ -54,11 +54,12 @@ func main() {
 	go topupSync.Run(ctx, cfg.TopupPollInterval)
 
 	handlers := router.Handlers{
-		Health: handler.NewHealth(service.NewHealth(node)),
-		Card:   handler.NewCard(service.NewCardService(cards, pairs)),
-		Vault:  handler.NewVault(service.NewVaultService(cards, topups, topupSync)),
-		Pair:   handler.NewPair(service.NewPairService(pairs, cards)),
-		Topup:  handler.NewTopup(service.NewTopup(node, topups)),
+		Health:  handler.NewHealth(service.NewHealth(node)),
+		Card:    handler.NewCard(service.NewCardService(cards, pairs)),
+		Vault:   handler.NewVault(service.NewVaultService(cards, topups, topupSync)),
+		Pair:    handler.NewPair(service.NewPairService(pairs, cards)),
+		Channel: handler.NewChannel(service.NewChannelService(node)),
+		Topup:   handler.NewTopup(service.NewTopup(node, topups)),
 		Charge: handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{
 			SettleTimeout: cfg.ChargeSettleTimeout,
 			PollInterval:  cfg.ChargePollInterval,

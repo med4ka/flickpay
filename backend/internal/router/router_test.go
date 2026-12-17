@@ -31,12 +31,13 @@ func newTestApp() *fiber.App {
 	pairs := repository.NewPairs(nil)
 	app := fiber.New()
 	router.Register(app, router.Handlers{
-		Health: handler.NewHealth(service.NewHealth(node)),
-		Card:   handler.NewCard(service.NewCardService(cards, pairs)),
-		Vault:  handler.NewVault(service.NewVaultService(cards, nil, nil)),
-		Pair:   handler.NewPair(service.NewPairService(pairs, cards)),
-		Topup:  handler.NewTopup(service.NewTopup(node, repository.NewTopups(nil))),
-		Charge: handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{})),
+		Health:  handler.NewHealth(service.NewHealth(node)),
+		Card:    handler.NewCard(service.NewCardService(cards, pairs)),
+		Vault:   handler.NewVault(service.NewVaultService(cards, nil, nil)),
+		Pair:    handler.NewPair(service.NewPairService(pairs, cards)),
+		Channel: handler.NewChannel(service.NewChannelService(node)),
+		Topup:   handler.NewTopup(service.NewTopup(node, repository.NewTopups(nil))),
+		Charge:  handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{})),
 	})
 	return app
 }

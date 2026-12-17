@@ -30,11 +30,12 @@ func newAppWithTopups(nodeURL string, topups *repository.Topups) *fiber.App {
 	cards := repository.NewCards(nil)
 	app := fiber.New()
 	router.Register(app, router.Handlers{
-		Health: handler.NewHealth(service.NewHealth(node)),
-		Card:   handler.NewCard(service.NewCardService(cards, nil)),
-		Pair:   handler.NewPair(service.NewPairService(repository.NewPairs(nil), cards)),
-		Topup:  handler.NewTopup(service.NewTopup(node, topups)),
-		Charge: handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{})),
+		Health:  handler.NewHealth(service.NewHealth(node)),
+		Card:    handler.NewCard(service.NewCardService(cards, nil)),
+		Pair:    handler.NewPair(service.NewPairService(repository.NewPairs(nil), cards)),
+		Channel: handler.NewChannel(service.NewChannelService(node)),
+		Topup:   handler.NewTopup(service.NewTopup(node, topups)),
+		Charge:  handler.NewCharge(service.NewCharge(node, cards, service.ChargeOptions{})),
 	})
 	return app
 }
