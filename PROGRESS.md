@@ -199,3 +199,37 @@
   - `vault_rusd_balance` sengaja ditampilkan apa adanya (0) daripada angka demo, karena top-up belum mengkredit vault.
 - **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (dengan `TEST_DATABASE_URL` ke PostgreSQL lokal, termasuk 5 test baru), `npm run lint` bersih, `npx tsc --noEmit` bersih, `npm run build` sukses.
 - **Skipped**: SSE/WebSocket untuk feed (ledger dibaca per aksi), `paired_apps` + `/api/connect/pair` (panel Connect masih simulasi dan mengatakannya di layar), endpoint `get_cch_order`, kredit vault setelah invoice top-up dibayar, signature CCC di `POST /api/cards`.
+
+## B9 - Data Nyata: Top-Up Mengkredit Vault, Pairing dApp, Tanpa Demo (SELESAI)
+- **Status**: Selesai & Teruji end-to-end terhadap devnet Fiber nyata (fiber-forge trio: 8300/8301/8302 + CKB dev chain 8114) dan PostgreSQL 17 lokal.
+- **File disentuh**:
+  - `backend/internal/repository/model.go` - model `Topup` (invoice OPEN/PAID/EXPIRED/CANCELLED, `payment_hash` unique, `source`) dan `PairedApp` (domain + status CONNECTED/REVOKED), plus AutoMigrate.
+  - `backend/internal/repository/topups.go` (baru) - `CreateTopup`, `OpenTopups`, `Settle` (kredit vault + tandai PAID di satu transaksi dengan row lock), `MarkTopupStatus`, `TopupsByCKBAddress`, `ByPaymentHash`.
+  - `backend/internal/repository/pairs.go` (baru) - `CreatePair` (idempoten per kartu+domain), `PairsByCKBAddress` (dengan sisa limit kartu), `RevokePair`, `RevokePairsByCard`.
+  - `backend/internal/fibernode/client.go` - `GetInvoice` (`get_invoice`), tipe `InvoiceState`, konstanta status invoice.
+  - `backend/internal/service/topupsync.go` (baru) - poller `Run`/`SyncOnce`: invoice Paid -> kredit vault, Expired/Cancelled -> status terminal, node mati -> baris tetap OPEN.
+  - `backend/internal/service/topup.go` - invoice disimpan sebagai baris `topups`, respons memuat `topup_id`/`payment_hash`/`source`, plus `ListTopups` dan `TopupStatus`.
+  - `backend/internal/service/pair.go` + `handler/pair.go` (baru) - `POST /api/connect/pair`, `GET /api/connect`, `POST /api/connect/:id/revoke`; domain diambil dari URI (host saja).
+  - `backend/internal/service/card.go` - burn ikut mencabut semua pairing kartu.
+  - `backend/internal/config/config.go`, `.env.example`, `docker-compose.yml` - `TOPUP_POLL_INTERVAL` (default 5s).
+  - `backend/internal/repository/{topups,pairs}_test.go`, `backend/internal/service/topupsync_test.go`, `backend/internal/handler/{pair,vault,topup}_test.go` - 16 test baru.
+  - `lib/dashboard/{types,api-client,dashboard-context}.tsx` - alamat wallet disimpan di `localStorage` via `useSyncExternalStore`, polling 5 detik untuk vault/kartu/top-up/pairing, `pairs`/`topups`/`pairApp`/`revokePair`; seluruh cabang demo dihapus.
+  - `lib/dashboard/demo-data.ts`, `lib/dashboard/qr-svg.ts` - **dihapus**.
+  - `components/dashboard/**` - badge & data demo dihapus, panel pairing membaca API, panel agent tidak lagi mengarang amount/key, top-up menampilkan riwayat nyata + status invoice, stepper mengikuti status `PAID`/`OPEN`/`EXPIRED`.
+  - `components/dashboard/top-up/qr-invoice-box.tsx` - QR dari `qrcode.react`.
+  - `package.json` - tambah `qrcode.react`.
+  - `README.md`, `docs/api-spec.md`, `PLAN.md`.
+- **Bukti live (devnet nyata)**:
+  - Top-up: `POST /api/topup/rusd` (2 RUSD) -> invoice `fibd2...` OPEN; dibayar dari node 8300 ke node 8301 -> poller mencatat `topup sync: credited 2.000000 RUSD` -> `GET /api/vault` `vault_rusd_balance=2`, baris top-up `PAID` dengan `paid_at`.
+  - Charge nyata lewat UI: kartu cap 5, invoice 2 unit di-mint di node 8302, dibayar lewat panel agent -> `SETTLED` (219ms), kartu jadi `2.00 / 5.00 RUSD`, ledger feed menampilkan `SETTLED` + `payment_hash` tanpa reload (polling).
+  - Pairing: `app.pixelquest.xyz` tersimpan sebagai baris `CONNECTED`, revoke mengubahnya jadi `REVOKED` di DB dan UI.
+  - QR: SVG hasil render di-screenshot, di-decode balik dengan OpenCV, hasilnya identik dengan invoice (389–393 karakter, versi 13).
+  - Wallet bertahan setelah reload (localStorage), tanpa hydration error.
+- **Keputusan/penyimpangan**:
+  - Vault dikredit lewat polling `get_invoice`, bukan push: `pubsub` Fiber butuh modul WebSocket + token Biscuit `internal("store_changes")`, yang tidak ada di devnet ini.
+  - Klaim kredit dijalankan di transaksi yang sama dengan perubahan status top-up, jadi dua poller tidak bisa mengkredit dua kali.
+  - Pairing hanya menyimpan domain; tidak ada sesi WebLN yang dinegosiasikan (ditulis di UI dan README).
+  - Demo Mode dihapus total, bukan disembunyikan: tidak ada lagi angka contoh di kode.
+  - QR kustom (320 baris) dihapus dan diganti `qrcode.react` karena hasilnya tidak bisa di-decode decoder mana pun.
+- **Verifikasi**: `gofmt -l .` bersih, `go build ./...`, `go vet ./...`, `go test ./... -count=1` hijau (dengan `TEST_DATABASE_URL`), `npm run lint` bersih, `npx tsc --noEmit` bersih, `npm run build` sukses, alur browser Playwright penuh tanpa error konsol.
+- **Skipped**: `get_cch_order` (detail fee/sats CCH), tab CKB Native, signature CCC di `POST /api/cards`, SSE/WebSocket untuk feed, kredit vault otomatis dari pembayaran Lightning (menunggu CCH).

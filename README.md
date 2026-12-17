@@ -1,18 +1,19 @@
 # FlickPay
 
-FlickPay is a prepaid spending card for the CKB Fiber Network. A user creates a card with a spend cap and gets a `flk_live_` API token. That token pays Fiber invoices up to the cap, and burning the card revokes the token and returns the unused limit.
+FlickPay is a prepaid spending card for the CKB Fiber Network. A user funds a vault, creates a card with a spend cap and gets a `flk_live_` API token. That token pays Fiber invoices up to the cap, and burning the card revokes the token, closes every dApp pairing on it, and returns the unused limit.
 
-This repository holds a hackathon build: a Go 1.26 + Fiber v3 + PostgreSQL 17 API that talks to a real `fnn` node, and a Next.js 16 app with a landing page and a three-menu dashboard wired to that API. The numbers in the test output below came from a running Fiber devnet.
+This repository holds a hackathon build: a Go 1.26 + Fiber v3 + PostgreSQL 17 API that talks to a real `fnn` node, and a Next.js 16 app with a landing page and a three-menu dashboard. Every number in the dashboard is read from the API — there is no demo data, no sample card and no placeholder balance in the code.
 
 ## Architecture
 
 ```
 browser ── /api/* ──> Next.js (rewrite) ──> Fiber v3 API ──> PostgreSQL 17
                                                   │
-                                                  └── JSON-RPC ──> fnn node
+                                                  ├── JSON-RPC ──> fnn node
+                                                  └── poller ─────> get_invoice
 ```
 
-The browser never calls the Go API directly. It requests `/api/*` on its own origin and the Next.js server forwards that to `API_URL` (default `http://127.0.0.1:8099`), so no CORS preflight is involved and the dashboard works on any host or port. The CORS middleware on the Go side stays for clients that do call it from a browser.
+The browser never calls the Go API directly. It requests `/api/*` on its own origin and the Next.js server forwards that to `API_URL` (default `http://127.0.0.1:8099`), so no CORS preflight is involved and the dashboard works on any host or port.
 
 A charge goes through these steps:
 
@@ -26,7 +27,9 @@ A charge goes through these steps:
 
 Replaying an invoice the same card already settled returns the original `SETTLED` result with the stored latency and moves no money: the lookup happens on `payment_hash` before the reservation.
 
-Card burn runs under the same row lock: status becomes `BURNED`, `api_key_hash` is set to NULL, and `spend_cap - spent - reserved` is written as `BURN_RECLAIM`. Reserved funds stay counted because an in-flight TLC can still settle after the burn.
+Card burn runs under the same row lock: status becomes `BURNED`, `api_key_hash` is set to NULL, every `paired_apps` row for the card becomes `REVOKED`, and `spend_cap - spent - reserved` is written as `BURN_RECLAIM`. Reserved funds stay counted because an in-flight TLC can still settle after the burn.
+
+A top-up credits the vault in two steps, because the API cannot know an invoice was paid without asking: `POST /api/topup/rusd` mints the invoice and stores it as `OPEN`, then a background sweep calls `get_invoice` on every open invoice and moves it to `PAID` while crediting `users.vault_rusd_balance` in the same row-locked transaction. A replayed sweep cannot credit twice.
 
 ### Layout
 
@@ -34,15 +37,15 @@ Card burn runs under the same row lock: status becomes `BURNED`, `api_key_hash` 
 |---|---|
 | `backend/cmd/api` | Entrypoint, wiring, graceful shutdown |
 | `backend/internal/config` | Environment loading, GORM connection and pool |
-| `backend/internal/fibernode` | JSON-RPC client, node/invoice/channel/payment types |
-| `backend/internal/service` | Policy engine, card lifecycle, node health, top-up, vault summary |
+| `backend/internal/fibernode` | JSON-RPC client: node/invoice/payment/channel types |
+| `backend/internal/service` | Policy engine, card lifecycle, top-up, ledger, pairing, invoice sweep |
 | `backend/internal/handler` | HTTP layer and the error envelope |
-| `backend/internal/repository` | GORM models, AutoMigrate, atomic card queries, ledger reads |
+| `backend/internal/repository` | GORM models, AutoMigrate, atomic card, top-up and pairing queries |
 | `backend/internal/router` | Route table |
 | `app/` | Next.js App Router: landing page and the `/dashboard` menus |
 | `components/landing` | Hero, spending-cap section, cards showcase, footer |
 | `components/dashboard` | Cards, Connect, Top-Up screens and the shared shell |
-| `lib/dashboard` | API client, dashboard context, ledger mapping, QR renderer |
+| `lib/dashboard` | API client, dashboard context, ledger mapping |
 | `backend/Dockerfile` | Multi-stage build for the API image |
 | `docker-compose.yml` | PostgreSQL + API stack |
 | `docs/api-spec.md` | Endpoint contract for the frontend team |
@@ -75,7 +78,9 @@ Stop the stack with `docker compose down`, and add `-v` to delete the database v
 
 Port 5432 must be free. When a local PostgreSQL already listens there, run `POSTGRES_PORT=5433 docker compose up` (PowerShell: `$env:POSTGRES_PORT="5433"; docker compose up`) instead of editing the file.
 
-Compose does not start a Fiber node. The devnet behind these results is a fiber-forge trio (`nervos/fiber:0.9.0-rc7` on 8300/8301/8302 plus a CKB dev chain on 8114), started separately. The API reaches it at `host.docker.internal:8300` by default; override `FIBER_RPC_URL` for another node. A node without a funded channel cannot pay, and the API reports `PAYMENT_FAILED` in that case.
+Compose does not start a Fiber node. This build was verified against a fiber-forge devnet (`npx @truthixify/fiber-forge up trio --rpc-base 8300 --ckb-port 8114`, image `nervos/fiber:0.9.0-rc7`). The API reaches it at `host.docker.internal:8300` by default; override `FIBER_RPC_URL` for another node. A node without a funded channel cannot pay, and the API reports `PAYMENT_FAILED` in that case.
+
+One detail about channels: a payment can only travel from the funded side. On the trio above, node `8300` holds the local balance and can pay `8301`, while `8301` can pay `8302`. Point `FIBER_RPC_URL` at the node that receives, and pay its invoices from a node that has inbound capacity toward it.
 
 ### 2. API without Docker
 
@@ -103,17 +108,19 @@ Pages:
 | Route | What it does |
 |---|---|
 | `/` | Landing page: positioning, spend-cap explainer, live testnet badge |
-| `/dashboard` | Cards: vault summary, card grid with spend progress, create and burn |
-| `/dashboard/connect` | Agent API panel (endpoint, masked key, cURL, live charge tester) |
-| `/dashboard/top-up` | RUSD invoice with QR, Lightning tab, node and channel health |
+| `/dashboard` | Cards: vault balance, card grid with spend progress, create and burn |
+| `/dashboard/connect` | dApp pairing (real rows) and the agent API panel with a live charge tester |
+| `/dashboard/top-up` | Fiber invoice with a scannable QR, invoice history with node status, channel health |
 
 `/app` redirects to `/dashboard` because the PRD names the dashboard that way.
 
-The dashboard keeps a **Demo Mode** toggle in the wallet popover. It is off by default and only swaps in sample cards, sample ledger rows and a sample balance so the UI is presentable when the API is not running. Anything with real data behind it says so: the wallet address, card list, spend bars, burn results, the ledger feed and node health all come from the API.
+The dashboard keeps the wallet address in `localStorage`, so a reload does not look like an empty account. With an address set it re-reads vault, cards, top-ups and pairings every 5 seconds; that timer is how a charge made from `cURL` shows up in the ledger feed without pressing anything. There is no WebSocket or SSE channel.
+
+The invoice QR is rendered by `qrcode.react`. A hand-written encoder lived here first and produced codes no decoder accepted, which is why the dependency exists.
 
 ## API
 
-Nine endpoints. Request and response bodies are documented in [`docs/api-spec.md`](docs/api-spec.md).
+Fourteen endpoints. Request and response bodies are documented in [`docs/api-spec.md`](docs/api-spec.md).
 
 | Method | Path | Purpose |
 |---|---|---|
@@ -121,10 +128,15 @@ Nine endpoints. Request and response bodies are documented in [`docs/api-spec.md
 | GET | `/api/health/node` | Node status plus channel liquidity |
 | POST | `/api/cards` | Create a card, return its token once |
 | GET | `/api/cards?ckb_address=` | List cards with remaining and spent amounts |
-| POST | `/api/cards/:id/burn` | Revoke a card and reclaim its limit |
+| POST | `/api/cards/:id/burn` | Revoke a card, its pairings, and reclaim its limit |
 | GET | `/api/vault?ckb_address=` | Vault balance, card totals and the newest ledger rows |
 | POST | `/api/topup/rusd` | Fiber invoice for a RUSD top-up |
+| GET | `/api/topups?ckb_address=` | Top-up invoice history |
+| GET | `/api/topup/status?payment_hash=` | One invoice by payment hash |
 | POST | `/api/topup/lightning` | BTC Lightning top-up through CCH |
+| POST | `/api/connect/pair` | Bind a dApp domain to a card |
+| GET | `/api/connect?ckb_address=` | List pairings |
+| POST | `/api/connect/:id/revoke` | Revoke one pairing |
 | POST | `/api/v1/charge` | Policy engine: token in, settled payment out |
 
 Registered endpoints report failures in one envelope:
@@ -147,14 +159,14 @@ go vet ./...
 go test ./... -count=1
 ```
 
-Repository tests need a real database:
+Repository tests need a real database, and so does the one handler test that stores an invoice:
 
 ```powershell
 $env:TEST_DATABASE_URL = "postgres://postgres:postgres@localhost:5432/flickpay?sslmode=disable"
 go test ./... -count=1
 ```
 
-Without `TEST_DATABASE_URL` those tests skip instead of failing, so the unit and handler tests still run anywhere.
+Without `TEST_DATABASE_URL` those tests skip instead of failing, so the unit and validation tests still run anywhere.
 
 End-to-end coverage is `backend/test_e2e.ps1`. It drives B1 through B5 over HTTP, checks the ledger with `psql`, and removes the user it created:
 
@@ -268,17 +280,20 @@ What the build does, and where the seams are.
 
 | Claim | What is actually true |
 |---|---|
+| Vault balance is real | Yes: it is `users.vault_rusd_balance`, credited only when the node reports a top-up invoice `Paid`. Verified against a live devnet (invoice paid from another node, vault moved 0 → 2). |
+| Top-up is instant | Not quite. Settlement is discovered by a sweep every `TOPUP_POLL_INTERVAL` (5s by default), so the balance can lag the payment by one interval. |
+| Vault balance funds the cards | Not yet. Card caps are enforced on the card itself; a top-up raises the vault figure but does not have to precede a charge. |
 | BTC Lightning top-up works | The endpoint calls the real `receive_btc` RPC. The devnet image `nervos/fiber:0.9.0-rc7` ships no CCH module and answers `-32601 Method not found`, so the API returns `501 CCH_NOT_AVAILABLE`. Point it at a node with an LND backend and the 201 path becomes reachable. |
 | Top-up invoices start with `fibt1` | The devnet accepts only `currency: "Fibd"`, so they start with `fibd1`. `Fibt`, `Fibb`, and `RUSD` are rejected with `Currency must be Fibd with the chain network`. |
-| RUSD top-up credits the vault | It does not. The API mints an invoice the user pays; no listener watches for settlement yet, so `vault_rusd_balance` stays at 0 and `GET /api/vault` reports that real zero. Spend caps are enforced on the card and payments settle over the node's channels. |
-| The dashboard shows a vault balance | It shows the real `vault_rusd_balance`, which is 0 for the reason above. The `420.00 RUSD` figure only appears with Demo Mode on, and the UI labels it `Demo Balance` in that case. |
-| The settlement feed is live | It is not a WebSocket/SSE stream. It is the ledger the API returns from Postgres (`GET /api/vault`), refreshed after each action. New rows appear only when something calls the API. |
-| Card creation requires a wallet signature | It does not. The PRD mentions a CCC wallet signature on `POST /api/cards`; this build accepts any address string typed into the wallet popover. Charges are authenticated by the card token. |
-| dApp pairing works | The left column of `/dashboard/connect` is a frontend simulation. There is no `paired_apps` table and no `/api/connect/pair` endpoint in this build; the panel states that on screen. |
+| A Lightning top-up can be tracked to completion | Only through the Fiber side: `GET /api/topup/status` reports the Fiber invoice that CCH pays into. There is no `get_cch_order` call, so fee and sats detail are not exposed. |
+| dApp pairing is a WebLN session | It is not. A pairing stores the domain and the card it may charge through; nothing is negotiated with the dApp and no session token is issued. The card token remains the only credential that moves money. |
+| Burning a card kills its pairings | Yes: `paired_apps` rows for the card become `REVOKED` inside the burn flow. |
+| The settlement feed is a live stream | It is not a WebSocket/SSE push. The dashboard re-reads `GET /api/vault` every 5 seconds, so the feed is real data with up to one interval of delay. |
+| The QR is scannable | Yes, verified by decoding the rendered code back to the invoice string. The QR comes from `qrcode.react`; the hand-rolled encoder this repo started with produced codes no decoder accepted. |
 | CKB Native top-up works | The tab is present and disabled with a "Coming Soon" badge. No backend endpoint accepts an L1 CKB deposit. |
-| Tests run without external services | Unit tests do. Repository tests need PostgreSQL (`TEST_DATABASE_URL`), and the E2E script needs a running API, PostgreSQL, and two Fiber nodes with a channel between them. |
+| Card creation requires a wallet signature | It does not. The dashboard asks for a CKB address string; the PRD's CCC wallet signature on `POST /api/cards` is not enforced. |
+| Tests run without external services | Unit tests do. Repository tests and one top-up handler test need PostgreSQL (`TEST_DATABASE_URL`), and the E2E script needs a running API, PostgreSQL, and two Fiber nodes with a channel between them. |
 | Amounts are exact | Columns are `numeric(20,6)`, but values move through `float64` in Go. Cap arithmetic runs on integer millionths; display values can still round. `backend/internal/repository/model.go` marks this with a `ponytail:` comment. |
-| A charge that runs long answers `202 PENDING` | That branch exists in `backend/internal/service/charge.go`: a payment still inflight when `CHARGE_SETTLE_TIMEOUT` expires leaves the reservation held and returns `202`. On this devnet payments settle in about a second, so no run here produced one. The behaviour is read from the code, not from a live call. |
-| A Lightning top-up can be tracked to completion | It cannot yet. `POST /api/topup/lightning` returns `invoice_string` and `payment_hash`, but there is no `get_cch_order` status endpoint, so a client has no way to poll a CCH order through this API. |
+| A charge that runs long answers `202 PENDING` | That branch exists in `backend/internal/service/charge.go`: a payment still inflight when `CHARGE_SETTLE_TIMEOUT` expires leaves the reservation held and returns `202`. On this devnet payments settle in about 200ms, so no run here produced one. The behaviour is read from the code, not from a live call. |
 
 Backend work log lives in `PROGRESS.md` and the batch plan in `PLAN.md`.

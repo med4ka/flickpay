@@ -48,3 +48,10 @@
   - [x] Perbaikan: link `/app` yang 404, alamat di modal create-card yang basi, hydration mismatch `toLocaleString()`, font Inter/JetBrains Mono yang tidak pernah dimuat.
   - [x] `.gitignore` dirapikan, `.gitattributes` ditambah, README + `docs/api-spec.md` diperbarui.
   - [x] Verifikasi: `go test ./...` (DB nyata), `npm run lint`, `tsc --noEmit`, `npm run build`, cek browser Playwright.
+- [x] **B9: Data nyata (tanpa demo) + top-up yang mengkredit vault + pairing dApp.**
+  - [x] Tabel `topups` + poller `get_invoice` yang mengkredit vault sekali saja.
+  - [x] Tabel `paired_apps` + endpoint pair/list/revoke, dicabut saat kartu di-burn.
+  - [x] Endpoint `GET /api/topups`, `GET /api/topup/status`.
+  - [x] Dashboard: demo data dihapus, wallet persisten, polling 5 detik, riwayat top-up nyata.
+  - [x] QR diganti `qrcode.react` (yang lama tidak bisa di-decode).
+  - [x] Verifikasi: devnet Fiber nyata (top-up dibayar 8300 -> 8301, vault 0 -> 2; charge 219ms), Playwright penuh, Go/TS/lint/build hijau.

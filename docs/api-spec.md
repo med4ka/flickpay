@@ -175,7 +175,7 @@ Response 200:
 
 Errors: 400 `INVALID_REQUEST` (id is not a UUID), 400 `ALREADY_BURNED`, 404 `NOT_FOUND`, 500 `INTERNAL_ERROR`.
 
-## B4. Vault summary and ledger
+## Vault summary and ledger
 
 ### `GET /api/vault?ckb_address=...`
 
@@ -212,9 +212,8 @@ Response 200:
 }
 ```
 
-- `vault_rusd_balance` is the owner row's balance. No top-up path credits it yet,
-  so it stays `0`; the field exists so the UI reads a real column instead of a
-  hardcoded number.
+- `vault_rusd_balance` is the owner row's balance, credited when a top-up invoice
+  settles (see the top-up section).
 - The `*_total` fields only count cards that are `ACTIVE` and unexpired, so
   `total_remaining` is spendable headroom, not a card count.
 - `ledger` returns at most 50 rows, newest first, and is always an array
@@ -228,7 +227,7 @@ Errors: 400 `INVALID_REQUEST` when `ckb_address` is missing, 500 `INTERNAL_ERROR
 
 ### `POST /api/topup/rusd`
 
-Asks the node for a Fiber invoice (`new_invoice`) that the user pays to credit their vault. Returns the invoice string for a QR code.
+Asks the node for a Fiber invoice (`new_invoice`) that the user pays to credit their vault. The invoice is stored as `OPEN`; a background sweep asks the node for its status and credits the vault once the node reports `Paid`.
 
 Request:
 
@@ -239,12 +238,99 @@ Request:
 Response 201:
 
 ```json
-{"invoice_string": "fibd1000000001..."}
+{
+  "topup_id": "01a2...",
+  "invoice_string": "fibd1000000001...",
+  "payment_hash": "0x5c96...",
+  "amount": 1,
+  "asset": "RUSD",
+  "currency": "Fibd",
+  "source": "rusd",
+  "status": "OPEN",
+  "created_at": "2026-12-17T01:16:21Z"
+}
 ```
 
-The devnet node accepts only `currency: "Fibd"`, so the invoice starts with `fibd1`. The address is used as the invoice description; nothing is credited to `vault_rusd_balance` yet.
+The devnet node accepts only `currency: "Fibd"`, so the invoice starts with `fibd1`. The address is used as the invoice description. The vault balance moves only after the node reports the invoice paid.
 
 Errors: 400 `INVALID_REQUEST`, 502 `NODE_UNREACHABLE`, 502 `NODE_ERROR`.
+
+### `GET /api/topups?ckb_address=...`
+
+The newest 25 invoices for one wallet, newest first.
+
+Response 200:
+
+```json
+{
+  "topups": [
+    {
+      "topup_id": "01a2...",
+      "amount": 2,
+      "asset": "RUSD",
+      "currency": "Fibd",
+      "source": "rusd",
+      "invoice_string": "fibd2000000001...",
+      "payment_hash": "0x62d7...",
+      "status": "PAID",
+      "paid_at": "2026-12-17T01:16:39Z",
+      "created_at": "2026-12-17T01:16:21Z"
+    }
+  ]
+}
+```
+
+`status` is `OPEN`, `PAID`, `EXPIRED`, or `CANCELLED`. `source` is `rusd` or `lightning`.
+
+Errors: 400 `INVALID_REQUEST` when `ckb_address` is missing.
+
+### `GET /api/topup/status?payment_hash=...`
+
+One invoice by the hash the node reports.
+
+Response 200: the same object shape as one `topups` entry.
+
+Errors: 400 `INVALID_REQUEST` without `payment_hash`, 404 `NOT_FOUND` for an unknown hash.
+
+## B6. dApp pairing
+
+A pairing records which domain may charge through a card. It is a scoped row, not a negotiated WebLN session: the card token stays the only credential that can move money, and burning the card revokes every pairing on it.
+
+### `POST /api/connect/pair`
+
+```json
+{"card_id": "01a2...", "pairing_uri": "https://app.example.xyz?cap=4"}
+```
+
+A bare host (`app.example.xyz`) is accepted and treated as https. Re-pasting the same URI for the same card returns the existing `CONNECTED` row.
+
+Response 201:
+
+```json
+{
+  "pairing_id": "01a2...",
+  "card_id": "01a2...",
+  "card_label": "coffee",
+  "domain": "app.example.xyz",
+  "remaining_rusd": 9,
+  "status": "CONNECTED",
+  "created_at": "2026-12-17T01:20:00Z"
+}
+```
+
+Errors: 400 `INVALID_REQUEST` (bad card id or a URI without a host), 403 `BLOCKED` when the card is not ACTIVE, 404 `NOT_FOUND` for an unknown card.
+
+### `GET /api/connect?ckb_address=...`
+
+Response 200: `{"pairs": [ <pairing object> ]}`, newest first, including revoked rows so the dashboard can show history.
+
+Errors: 400 `INVALID_REQUEST` when `ckb_address` is missing.
+
+### `POST /api/connect/:id/revoke`
+
+Marks one pairing `REVOKED`. Revoking twice is not an error; the original `revoked_at` stays.
+
+Errors: 400 `INVALID_REQUEST` (id is not a UUID), 404 `NOT_FOUND`.
 
 ### `POST /api/topup/lightning`
 
@@ -252,11 +338,7 @@ Creates the Fiber invoice, then asks the node's CCH module (`receive_btc`) for a
 
 Request: same as `/api/topup/rusd`.
 
-Response 201 when CCH is present:
-
-```json
-{"invoice_string": "lnbc...", "payment_hash": "0x..."}
-```
+Response 201 when CCH is present: the same shape as `/api/topup/rusd`, with `source: "lightning"` and `invoice_string` holding the Lightning invoice (`lntb...`).
 
 Response 501 on the local devnet, whose node image has no CCH module:
 
@@ -321,6 +403,11 @@ The invoice amount always comes from the node, never from the client. An invoice
 | GET | `/api/cards?ckb_address=` | none | 200 card list |
 | POST | `/api/cards/:id/burn` | none | 200 status + reclaimed_amount |
 | GET | `/api/vault?ckb_address=` | none | 200 vault totals + ledger |
-| POST | `/api/topup/rusd` | none | 201 invoice_string |
+| POST | `/api/topup/rusd` | none | 201 invoice + payment_hash |
+| GET | `/api/topups?ckb_address=` | none | 200 invoice history |
+| GET | `/api/topup/status?payment_hash=` | none | 200 one invoice |
 | POST | `/api/topup/lightning` | none | 201 invoice + hash, or 501 on devnet |
+| POST | `/api/connect/pair` | none | 201 pairing |
+| GET | `/api/connect?ckb_address=` | none | 200 pairing list |
+| POST | `/api/connect/:id/revoke` | none | 200 revoked pairing |
 | POST | `/api/v1/charge` | Bearer `flk_live_...` | 200 SETTLED, or 202 PENDING |
