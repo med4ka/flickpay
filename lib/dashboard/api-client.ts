@@ -212,3 +212,20 @@ export function chargeInvoiceApi(
     body: JSON.stringify({ invoice: invoice.trim() }),
   });
 }
+
+export interface AbandonChannelResponse {
+  channel_id: string;
+  status: string;
+}
+
+/** Drops a channel that never reached ChannelReady. */
+export function abandonChannelApi(
+  baseUrl: string,
+  channelId: string
+): Promise<AbandonChannelResponse> {
+  return requestJson<AbandonChannelResponse>(
+    baseUrl,
+    `/api/channels/${encodeURIComponent(channelId)}/abandon`,
+    { method: "POST", body: "{}" }
+  );
+}

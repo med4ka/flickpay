@@ -2,24 +2,18 @@
 
 import { useState } from "react";
 import { CopyIcon } from "@/components/dashboard/dashboard-icons";
+import { abandonChannelApi } from "@/lib/dashboard/api-client";
 import type { BackendConnectionState } from "@/lib/dashboard/dashboard-context";
 import type { NodeHealthResponse } from "@/lib/dashboard/types";
 
 interface CkbNativePanelProps {
   nodeHealth: NodeHealthResponse | null;
   backendStatus: BackendConnectionState;
+  apiBaseUrl: string;
   onRefresh: () => Promise<void>;
 }
 
-function CopyRow({
-  label,
-  value,
-  mono = true,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-}) {
+function CopyRow({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
 
   const copy = async () => {
@@ -38,9 +32,7 @@ function CopyRow({
         {label}
       </span>
       <span
-        className={`min-w-0 flex-1 truncate text-[12.5px] text-slate-200 ${
-          mono ? "font-mono" : ""
-        }`}
+        className="min-w-0 flex-1 truncate font-mono text-[12.5px] text-slate-200"
         title={value}
       >
         {value}
@@ -58,19 +50,30 @@ function CopyRow({
 }
 
 /**
- * CKB Native is a liquidity rail, not a vault address. L1 CKB funds a payment
- * channel with this node; the node's local balance is what pays invoices, so the
- * panel shows the peer URIs and the live channel list instead of a deposit QR.
+ * CKB Native is a liquidity rail, not a vault address: L1 CKB funds a payment
+ * channel with this node, and the node's local balance is what pays invoices.
+ * Funding is an operator action (the node signs the L1 transaction), so this
+ * panel shows the target and the live channel state instead of a deposit form.
  */
 export function CkbNativePanel({
   nodeHealth,
   backendStatus,
+  apiBaseUrl,
   onRefresh,
 }: CkbNativePanelProps) {
   const [refreshing, setRefreshing] = useState(false);
+  const [abandoning, setAbandoning] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const channels = nodeHealth?.channels ?? [];
+  const pending = nodeHealth?.pending_channels ?? [];
+  const rows = [...channels, ...pending];
+  const ready = channels.filter((ch) => ch.enabled && ch.state === "ChannelReady");
 
   const refresh = async () => {
     setRefreshing(true);
+    setError(null);
     try {
       await onRefresh();
     } finally {
@@ -78,21 +81,35 @@ export function CkbNativePanel({
     }
   };
 
-  const channels = nodeHealth?.channels ?? [];
-  const ready = channels.filter((ch) => ch.enabled && ch.state === "ChannelReady");
+  const abandon = async (channelId: string) => {
+    setAbandoning(channelId);
+    setError(null);
+    setNotice(null);
+    try {
+      await abandonChannelApi(apiBaseUrl, channelId);
+      setNotice(`Channel ${channelId.slice(0, 12)}… abandoned.`);
+      await onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not abandon the channel.");
+    } finally {
+      setAbandoning(null);
+      // The channel may already be gone, so refresh regardless of the outcome.
+      await onRefresh();
+    }
+  };
 
   return (
     <section className="dashboard-panel rounded-2xl p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-[18px] font-bold text-white">
-            CKB Native — fund node liquidity
+            CKB Native — liquidity for this node
           </h2>
-          <p className="mt-1 max-w-[620px] text-[12.5px] text-[#9BA5B9]">
+          <p className="mt-1 max-w-[640px] text-[12.5px] text-[#9BA5B9]">
             On Fiber, L1 CKB does not land in a user vault address. It funds a
-            payment channel: you put CKB into a channel with this node on L1, and
-            the node&apos;s local balance is what actually pays invoices. The
-            vault balance is a separate book, funded by top-up invoices.
+            payment channel: CKB goes into a channel with this node, and the
+            node&apos;s local balance is what pays invoices. The vault balance is
+            a separate book, funded by top-up invoices.
           </p>
         </div>
         <button
@@ -112,10 +129,10 @@ export function CkbNativePanel({
           and the API logs.
         </p>
       ) : (
-        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <div className="mt-5 grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)]">
           <div className="space-y-2.5">
             <p className="text-[12px] font-semibold uppercase tracking-wide text-[#9BA5B9]">
-              Open a channel to this node
+              Fund a channel to this node
             </p>
             <CopyRow label="Node pubkey" value={nodeHealth.pubkey} />
             {nodeHealth.addresses.length > 0 ? (
@@ -131,28 +148,45 @@ export function CkbNativePanel({
 
             <div className="rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5">
               <p className="text-[12px] font-semibold text-white">
-                Fund it on this devnet
+                On this devnet
               </p>
               <ol className="mt-2 space-y-1.5 text-[12px] text-[#9BA5B9]">
                 <li>
-                  1. Open a channel with CKB on L1:
+                  1. Open a channel with CKB on L1 (minimum 99 CKB):
                   <code className="mt-1 block rounded bg-black/40 px-2 py-1 font-mono text-[11.5px] text-slate-200">
-                    npx @truthixify/fiber-forge channel open trio hume cantor 200
+                    npx @truthixify/fiber-forge channel open trio hume cantor 120
                   </code>
                 </li>
                 <li>2. Press Refresh channels here.</li>
                 <li>
-                  3. The new channel shows a local balance, and the node can pay
-                  larger invoices.
+                  3. A ready channel appears with a local balance, and the node
+                  can pay larger invoices.
                 </li>
               </ol>
+              <p className="mt-2.5 text-[11.5px] text-[#7E89A0]">
+                The node signs and broadcasts the funding transaction itself, so
+                this is an operator action, not a user deposit. A channel only
+                becomes <code className="font-mono">ChannelReady</code> once both
+                sides accept and the funding transaction is mined; a dev chain
+                that is not producing blocks leaves it at{" "}
+                <code className="font-mono">NegotiatingFunding</code>.
+              </p>
             </div>
+
+            <p className="text-[11.5px] text-[#7E89A0]">
+              A devnet advertises <code className="font-mono">0.0.0.0</code> as its
+              listen address, so peer by pubkey rather than by URI.
+            </p>
           </div>
 
           <div>
             <p className="text-[12px] font-semibold uppercase tracking-wide text-[#9BA5B9]">
-              Channels ({ready.length} ready of {channels.length})
+              Channels ({ready.length} ready, {pending.length} pending)
             </p>
+
+            {error && <p className="mt-2 text-[12px] text-red-300">{error}</p>}
+            {notice && <p className="mt-2 text-[12px] text-emerald-300">{notice}</p>}
+
             <div className="mt-2 overflow-hidden rounded-xl border border-white/[0.07]">
               <table className="w-full text-left text-[12px]">
                 <thead className="bg-white/[0.03] text-[#7E89A0]">
@@ -161,17 +195,18 @@ export function CkbNativePanel({
                     <th className="px-3 py-2 font-medium">State</th>
                     <th className="px-3 py-2 font-medium text-right">Local</th>
                     <th className="px-3 py-2 font-medium text-right">Remote</th>
+                    <th className="px-3 py-2 font-medium" />
                   </tr>
                 </thead>
                 <tbody className="font-mono text-slate-200">
-                  {channels.length === 0 ? (
+                  {rows.length === 0 ? (
                     <tr>
-                      <td colSpan={4} className="px-3 py-4 text-center text-slate-400">
+                      <td colSpan={5} className="px-3 py-4 text-center text-slate-400">
                         No channels yet.
                       </td>
                     </tr>
                   ) : (
-                    channels.map((ch) => (
+                    rows.map((ch) => (
                       <tr key={ch.channel_id} className="border-t border-white/[0.06]">
                         <td className="px-3 py-2" title={ch.peer_pubkey}>
                           {ch.peer_pubkey.slice(0, 10)}…
@@ -193,6 +228,18 @@ export function CkbNativePanel({
                         <td className="px-3 py-2 text-right tabular-nums">
                           {ch.remote_balance.toFixed(2)}
                         </td>
+                        <td className="px-3 py-2 text-right">
+                          {ch.state !== "ChannelReady" && (
+                            <button
+                              type="button"
+                              onClick={() => void abandon(ch.channel_id)}
+                              disabled={abandoning === ch.channel_id}
+                              className="rounded-md border border-white/15 px-2 py-1 text-[11px] font-medium text-slate-300 hover:bg-white/[0.08] disabled:opacity-40"
+                            >
+                              {abandoning === ch.channel_id ? "…" : "Abandon"}
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))
                   )}
@@ -200,10 +247,9 @@ export function CkbNativePanel({
               </table>
             </div>
             <p className="mt-2 text-[11.5px] text-[#7E89A0]">
-              Local is what this node can spend; remote is what the peer can
-              spend toward it. A payment only travels if the paying side has local
-              balance. A local devnet advertises <code className="font-mono">0.0.0.0</code>{" "}
-              as its listen address, so peer by pubkey rather than by URI.
+              Local is what this node can spend; remote is what the peer can spend
+              toward it. A payment only travels if the paying side has local
+              balance.
             </p>
           </div>
         </div>

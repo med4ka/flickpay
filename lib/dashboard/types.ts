@@ -52,9 +52,15 @@ export interface NodeChannel {
   peer_pubkey: string;
   state: string;
   enabled: boolean;
+  is_acceptor: boolean;
   local_balance: number;
   remote_balance: number;
   capacity: number;
+}
+
+export interface NodePeer {
+  pubkey: string;
+  address: string;
 }
 
 export interface NodeHealthResponse {
@@ -68,6 +74,8 @@ export interface NodeHealthResponse {
   total_local_balance: number;
   total_remote_balance: number;
   channels: NodeChannel[];
+  pending_channels: NodeChannel[];
+  peers: NodePeer[];
   latency_ms: number;
 }
 

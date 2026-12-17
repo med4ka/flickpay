@@ -173,6 +173,7 @@ export function TopUpView() {
         <CkbNativePanel
           nodeHealth={nodeHealth}
           backendStatus={backendStatus}
+          apiBaseUrl={apiBaseUrl}
           onRefresh={refreshNodeHealth}
         />
       ) : (
